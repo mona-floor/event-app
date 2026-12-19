@@ -112,6 +112,7 @@ details summary{font-size:12px;color:var(--sub);padding:8px 0;cursor:pointer}
 .pickrow{display:block;width:100%;text-align:left;border:0;background:#f9fafb;border-radius:8px;padding:7px 9px;margin-top:5px}
 .pickrow.S{border-left:4px solid #2563eb}.pickrow.P{border-left:4px solid #e11d48}.pickrow.red{background:var(--redbg)}
 .pk.new.S{background:#2563eb;color:#fff}.pk.new.P{background:#e11d48;color:#fff}
+.pk .dno{font-weight:400;opacity:.75;margin-left:3px;font-size:.85em}.dnbg{display:inline-block;font-size:11px;background:#eef2ff;color:#3730a3;border-radius:6px;padding:0 6px;margin-left:6px;font-weight:600}
 .pk .nb{display:inline-block;background:#facc15;color:#111827;border-radius:3px;padding:0 2px;margin-right:2px;font-size:9px}
 .cell.chg{background:#fffbeb}
 .nbg{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px;background:#facc15;color:#111827}
@@ -249,7 +250,30 @@ function upgrade(d){
     }
     d.settings.picksMigrated=true;
   }
+  // 機種名の別名：乙女・戦国乙女5は乙女5と同じ機種（2026-12-20 コクボさん）。1回だけ既定を入れる
+  d.settings.pickAlias=d.settings.pickAlias||{};
+  if(!d.settings.aliasSeeded){Object.assign(d.settings.pickAlias,{'乙女':'乙女5','戦国乙女5':'乙女5'});d.settings.aliasSeeded=true}
+  const fixed=normalizePicks(d);
   d.version=2;
+  return fixed;
+}
+// 別名を正式名に直す（全角→半角も）
+function canonName(n,d=db){const h=halfW(n),m=(d&&d.settings&&d.settings.pickAlias)||{};return m[h]||h}
+// 別名を正式名にそろえ、同じ機種で期間が重なる登録を1件にまとめる。直した件数を返す
+function normalizePicks(d){
+  let fixed=0;
+  for(const p of d.picks||[]){const n=canonName(p.name,d);if(n!==p.name){p.name=n;fixed++}}
+  let merged=true;
+  while(merged){merged=false;
+    for(const a of d.picks){for(const b of d.picks){
+      if(a===b||a.kind!==b.kind||a.name!==b.name||!(a.start<=b.end&&b.start<=a.end))continue;
+      a.start=a.start<b.start?a.start:b.start;a.end=a.end>b.end?a.end:b.end;
+      if(b.note&&b.note!==a.note)a.note=(a.note?a.note+' ':'')+b.note;a.note=(a.note||'').slice(0,100);
+      if(a.span!==b.span)a.span='custom';
+      d.picks=d.picks.filter(x=>x!==b);merged=true;fixed++;break}
+      if(merged)break}
+  }
+  return fixed;
 }
 
 /* ========= ルールチェック ========= */
@@ -820,7 +844,7 @@ const Sync=(()=>{
     return j;
   }
   const sheetOpen=()=>$('#sheet').classList.contains('show');
-  function load(data,rev){db=data;upgrade(db);save(true);c.rev=rev;c.dirty=false;c.err='';c.at=new Date(Date.now()+9*36e5).toISOString();put()}
+  function load(data,rev){db=data;const fx=upgrade(db);save(true);c.rev=rev;c.dirty=false;c.err='';c.at=new Date(Date.now()+9*36e5).toISOString();put();if(fx)setTimeout(()=>Sync.changed(),0)}
   async function push(force){
     if(!on()||busy) return;
     busy=true;show();
@@ -910,6 +934,7 @@ function runOf(p){let s=p.start,e=p.end,grew=true;
 // 変更の決め方：その機種が前日に出ていなくて、その日から出る＝「新」（新しく入った・入れ替わりで入った）。
 // その日を最後に外れる＝「終」。顔ぶれが前日と変わった日はマスを黄色にする。
 const isNewOn=(p,d)=>runOf(p)[0]===d;
+const dayNo=(p,d)=>daysBetween(runOf(p)[0],d);
 const isEndOn=(p,d)=>runOf(p)[1]===d;
 function lineupChanged(d){const a=picksOn(d).map(p=>p.kind+p.name).sort().join('|'),b=picksOn(addDays(d,-1)).map(p=>p.kind+p.name).sort().join('|');return a!==b}
 function pickSummaryHTML(mk){
@@ -926,7 +951,7 @@ function pickMonthHTML(mk){
     const ps=picksOn(d);
     const lv=ps.some(p=>red.has(p.id))?'red':'';
     const sorted=[...ps].sort((a,b)=>(isNewOn(b,d)?1:0)-(isNewOn(a,d)?1:0));
-    h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${d===t?'today':''} ${lineupChanged(d)?'chg':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}</span>${lv?'<span class="dot red"></span>':''}</div>${sorted.slice(0,4).map(p=>{const n=isNewOn(p,d);return `<span class="pk ${p.kind} ${n?'new':''}">${n?'<span class="nb">新</span>':''}${esc(p.name)}</span>`}).join('')}${ps.length>4?`<div class="more">+${ps.length-4}</div>`:''}</button>`;
+    h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${d===t?'today':''} ${lineupChanged(d)?'chg':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}</span>${lv?'<span class="dot red"></span>':''}</div>${sorted.slice(0,4).map(p=>{const n=isNewOn(p,d);return `<span class="pk ${p.kind} ${n?'new':''}">${n?'<span class="nb">新</span>':''}${esc(p.name)}<span class="dno">${dayNo(p,d)}</span></span>`}).join('')}${ps.length>4?`<div class="more">+${ps.length-4}</div>`:''}</button>`;
   }
   return h+'</div><div class="muted" style="margin:8px 2px">青はスロット(S)、赤はパチンコ(P)。<span class="nbg" style="margin:0">新</span>はその日から入った機種（新しく入った・入れ替わり）で、色を濃くしています。黄色いマスは前日から顔ぶれが変わった日です。日付を押すとその週を開きます。</div>';
 }
@@ -935,7 +960,8 @@ function pickRow(p,w){
   const [rs,re]=runOf(p);
   const nb=w&&rs>=w&&rs<=addDays(w,6)?`<span class="nbg">新 ${md(rs)}〜</span>`:'';
   const eb=w&&re>=w&&re<=addDays(w,6)?`<span class="endbg">${md(re)}まで</span>`:'';
-  return `<button class="pickrow ${p.kind} ${lv}" data-pk="${p.id}"><span class="kd ${p.kind}">${p.kind}</span><b>${esc(p.name)}</b>${nb}${eb} <span class="muted">${md(p.start)}〜${md(p.end)}・${spanText(p.span)}</span>${p.note?`<div class="muted">${esc(p.note)}</div>`:''}${lv?`<div class="warn" style="color:var(--red);font-size:12px">⚠ ${esc(is.find(x=>x.lv==='red').msg)}</div>`:''}</button>`;
+  let dn='';if(w){const a=rs>w?rs:w,z=re<addDays(w,6)?re:addDays(w,6);if(a<=z){const x=daysBetween(rs,a),y=daysBetween(rs,z);dn=`<span class="dnbg">${x===y?x:x+'〜'+y}日目</span>`}}
+  return `<button class="pickrow ${p.kind} ${lv}" data-pk="${p.id}"><span class="kd ${p.kind}">${p.kind}</span><b>${esc(p.name)}</b>${dn}${nb}${eb} <span class="muted">${md(p.start)}〜${md(p.end)}・${spanText(p.span)}</span>${p.note?`<div class="muted">${esc(p.note)}</div>`:''}${lv?`<div class="warn" style="color:var(--red);font-size:12px">⚠ ${esc(is.find(x=>x.lv==='red').msg)}</div>`:''}</button>`;
 }
 function pickWeekHTML(w){
   const ps=picksIn(w,addDays(w,6));
@@ -944,7 +970,7 @@ function pickWeekHTML(w){
   h+='</div><div class="card">';
   for(let i=0;i<7;i++){
     const d=addDays(w,i),dt=parse(d),wd=dt.getDay(),hn=holiday(d);const on=picksOn(d);
-    h+=`<div class="day ${wd===0||hn?'sun':wd===6?'sat':''}" style="${lineupChanged(d)?'background:#fffbeb':''}"><div class="dlab"><div class="n">${dt.getDate()}</div><div class="w">${WD[wd]}</div></div><div class="evs" style="flex-direction:row;flex-wrap:wrap">${on.map(p=>{const n=isNewOn(p,d);return `<span class="pk ${p.kind} ${n?'new':''}" data-pk="${p.id}" style="font-size:12px;padding:2px 6px;cursor:pointer">${n?'<span class="nb">新</span>':''}${esc(p.name)}</span>`}).join('')||'<div class="empty">―</div>'}</div><button class="add" data-addpk="${d}" aria-label="${md(d)}から追加">＋</button></div>`;
+    h+=`<div class="day ${wd===0||hn?'sun':wd===6?'sat':''}" style="${lineupChanged(d)?'background:#fffbeb':''}"><div class="dlab"><div class="n">${dt.getDate()}</div><div class="w">${WD[wd]}</div></div><div class="evs" style="flex-direction:row;flex-wrap:wrap">${on.map(p=>{const n=isNewOn(p,d);return `<span class="pk ${p.kind} ${n?'new':''}" data-pk="${p.id}" style="font-size:12px;padding:2px 6px;cursor:pointer">${n?'<span class="nb">新</span>':''}${esc(p.name)}<span class="dno">${dayNo(p,d)}日目</span></span>`}).join('')||'<div class="empty">―</div>'}</div><button class="add" data-addpk="${d}" aria-label="${md(d)}から追加">＋</button></div>`;
   }
   return h+'</div>';
 }
@@ -957,7 +983,11 @@ function renderPicks(){
     h+=`<div class="h2"><span class="kd ${k}">${k}</span>${k==='S'?'スロット':'パチンコ'}（${Number(mk.slice(5))}月にかかるもの ${l.length}）</div><div class="card">${l.map(p=>{const [rs]=runOf(p);return pickRow(p,rs.startsWith(mk)?mondayOf(rs):null)}).join('')||'<div class="empty">まだありません</div>'}</div>`;
   }
   h+=`<button class="btn" id="pkAdd">＋ おススメ機種を登録</button>`;
+  const groups={};for(const [a,c] of Object.entries(db.settings.pickAlias||{}))(groups[c]=groups[c]||[]).push(a);
+  h+=`<div class="h2">機種名の別名</div><div class="card"><div class="muted" style="margin-bottom:6px">同じ機種の呼び方を登録すると、どの名前で入れても1機種として数えます（1週間ルール・「新」・何日目も合わせて判定）。</div>${Object.keys(groups).sort((a,b)=>a.localeCompare(b,'ja')).map(c=>`<button class="pickrow" data-al="${esc(c)}"><b>${esc(c)}</b> <span class="muted">＝ ${groups[c].map(esc).join('・')}</span></button>`).join('')||'<div class="empty">まだありません</div>'}<button class="sbtn" id="alAdd" style="margin-top:8px">＋ 別名を登録</button></div>`;
   view.innerHTML=h;
+  view.querySelectorAll('[data-al]').forEach(x=>x.onclick=()=>openAliasSheet(x.dataset.al));
+  $('#alAdd').onclick=()=>openAliasSheet('');
   view.querySelectorAll('[data-pk]').forEach(x=>x.onclick=()=>openPickSheet(db.picks.find(p=>p.id===x.dataset.pk)));
   $('#pkAdd').onclick=()=>openPickSheet({});
 }
@@ -970,7 +1000,7 @@ function openPickSheet(p){
   if(isNew)fix();
   openSheet(`<h3>${isNew?'おススメ機種を登録':'おススメ機種'}</h3>
    <div class="seg" id="pkK"><button type="button" data-k="S">S スロット</button><button type="button" data-k="P">P パチンコ</button></div>
-   <label class="f">機種名</label><input type="text" id="pkN" list="pkNames" value="${esc(st.name)}" placeholder="例：ゴージャグ"><datalist id="pkNames">${[...new Set(db.picks.map(x=>x.name))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+   <label class="f">機種名</label><input type="text" id="pkN" list="pkNames" value="${esc(st.name)}" placeholder="例：ゴージャグ"><div id="pkAl" class="muted"></div><datalist id="pkNames">${[...new Set(db.picks.map(x=>x.name))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
    <label class="f">期間</label><div class="seg" id="pkS"><button type="button" data-s="week">週間</button><button type="button" data-s="month">月間</button><button type="button" data-s="custom">指定期間</button></div>
    <div class="two"><div><label class="f">開始</label><input type="date" id="pkA" value="${st.start}"></div><div><label class="f">終了</label><input type="date" id="pkB" value="${st.end}"></div></div>
    <label class="f">備考（100文字まで）<span id="pkCnt" class="muted"></span></label><input type="text" id="pkM" maxlength="100" value="${esc(st.note)}">
@@ -993,17 +1023,39 @@ function openPickSheet(p){
     $('#pkS').querySelectorAll('button').forEach(x=>x.onclick=()=>{st.span=x.dataset.s;if(st.span==='custom'&&st.end<st.anchor)st.end='';fix();sync()});
     $('#pkA').onchange=()=>{st.anchor=$('#pkA').value||st.anchor;fix();sync()};
     $('#pkB').onchange=()=>{st.end=$('#pkB').value||st.end;sync()};
-    $('#pkN').oninput=()=>{st.name=halfW($('#pkN').value);sync()};
+    $('#pkN').oninput=()=>{st.name=canonName($('#pkN').value);sync();const h=halfW($('#pkN').value);$('#pkAl').textContent=h&&h!==st.name?`別名なので「${st.name}」として登録します`:''};
     $('#pkM').oninput=()=>{st.note=$('#pkM').value;sync()};
     sync();
     $('#pkSave').onclick=()=>{
-      st.name=halfW($('#pkN').value); if(!st.name){$('#pkN').focus();return}
+      st.name=canonName($('#pkN').value); if(!st.name){$('#pkN').focus();return}
       const obj={id:p.id||uid(),kind:st.kind,name:st.name,start:st.start,end:st.end,span:st.span,note:st.note.slice(0,100)};
       if(isNew) db.picks.push(obj); else Object.assign(db.picks.find(x=>x.id===p.id),obj);
-      save();closeSheet();cur=obj.start.slice(0,7);render();
+      normalizePicks(db);save();closeSheet();cur=obj.start.slice(0,7);render();
     };
     if(!isNew){let armed=false;$('#pkDel').onclick=ev=>{if(!armed){armed=true;ev.target.textContent='もう一度押すと削除';return}db.picks=db.picks.filter(x=>x.id!==p.id);save();closeSheet();render()}}
     $('#pkC').onclick=closeSheet;
+  });
+}
+
+function openAliasSheet(canon){
+  const map=db.settings.pickAlias=db.settings.pickAlias||{};
+  const cur0=Object.entries(map).filter(([a,c])=>c===canon).map(([a])=>a);
+  openSheet(`<h3>機種名の別名</h3>
+   <label class="f">表示する名前</label><input type="text" id="alC" value="${esc(canon)}" placeholder="例：乙女5">
+   <label class="f">同じ機種のほかの呼び方（・で区切る）</label><input type="text" id="alA" value="${esc(cur0.join('・'))}" placeholder="例：乙女・戦国乙女5">
+   <div class="muted">保存すると、登録済みのおススメもこの名前にそろえ、重なった期間は1件にまとめます。</div>
+   <button class="btn" id="alSave">保存</button>${canon?'<button class="btn gray" id="alDel" style="color:var(--red)">この別名をやめる</button>':''}<button class="btn gray" id="alX">閉じる</button>`,()=>{
+    $('#alSave').onclick=()=>{
+      const c=halfW($('#alC').value);if(!c){$('#alC').focus();return}
+      for(const [a,x] of Object.entries(map))if(x===canon||x===c)delete map[a];
+      if(map[c])delete map[c];
+      for(const a of $('#alA').value.split(/[・,、\s]+/).map(halfW).filter(Boolean))if(a!==c)map[a]=c;
+      if(canon&&canon!==c)map[canon]=c;
+      for(const [a,x] of Object.entries(map))if(map[x])map[a]=map[x];
+      normalizePicks(db);save();closeSheet();render();
+    };
+    if(canon)$('#alDel').onclick=()=>{for(const [a,x] of Object.entries(map))if(x===canon)delete map[a];save();closeSheet();render()};
+    $('#alX').onclick=closeSheet;
   });
 }
 
@@ -1062,7 +1114,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 b';
+const APP_VER='2026-12-20 c';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
