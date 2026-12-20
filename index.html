@@ -572,7 +572,12 @@ function applyAdSet(d, b, from, oldAds) {
       const off = a.offset || 0, td = plus(e.date, off);
       let c = ch.find(x => !used.has(x.id) && x.baseId === a.baseId && dayDiff(e.date, x.date) === off && nz(x.memo) === nz(a.memo))
            || ch.find(x => !used.has(x.id) && x.baseId === a.baseId && dayDiff(e.date, x.date) === off);
-      if (c) { used.add(c.id); return; }
+      if (c) {
+        used.add(c.id);
+        // セットのメモを直したとき：前のセットのメモのままなら新しいメモにそろえる
+        if (nz(c.memo) !== nz(a.memo) && old.some(o => same(o, a) && nz(o.memo) === nz(c.memo))) { c.memo = a.memo || ''; n++; }
+        return;
+      }
       const loose = d.events.find(x => !x.parent && x.date === td && x.baseId === a.baseId && nz(x.memo) === nz(a.memo || ''));
       if (loose) { loose.parent = e.id; used.add(loose.id); n++; return; }
       const id = e.id + '_a' + Date.now().toString(36) + (seq++).toString(36);
@@ -912,7 +917,7 @@ function renderSet(){
    <label class="btn gray">読み込み（.json / .txt）<input type="file" id="imp" accept=".json,.txt,application/json,text/plain" style="display:none"></label>
    <div id="impMsg"></div></div>
    <div class="card"><b>自動保存（PC・スマホ共通）</b><div class="muted" style="margin:6px 0">自分のGoogleドライブ（GAS）に自動で保存し、PCとスマホで同じデータを使います。</div>
-   ${Sync.cfg().url?`<div class="msg ${Sync.cfg().err?'yel':'ok'}">${esc(Sync.label())}</div><button class="btn" id="syQr">スマホをつなぐQRを出す</button><button class="btn gray" id="syNow">今すぐ同期</button><button class="btn gray" id="syOff">つなぐのをやめる</button>`:(SYNC_URL?passCardHTML(true)+'<details><summary class="muted">URLと合言葉を入れてつなぐ（くわしい設定）</summary>':'')+`<label class="f">GASのウェブアプリURL</label><input type="text" id="syUrl" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec"><label class="f">合言葉（GASのKEYと同じ）</label><input type="text" id="syKey" autocapitalize="off" autocomplete="off"><button class="btn" id="syGo">つなぐ</button><button class="btn gray" id="syScan">QRを読んでつなぐ（カメラ）</button>`+(SYNC_URL?'</details>':'')}<div id="syMsg"></div></div>
+   ${Sync.cfg().url?`<div class="msg ${Sync.cfg().err?'yel':'ok'}">${esc(Sync.label())}</div><div class="muted" style="margin:4px 2px">スプシ側（GAS）の版：${Sync.cfg().gas?`<b>${esc(Sync.cfg().gas)}</b>${Sync.cfg().gas<GAS_WANT?'（古い版です。最新に貼り替えてください）':'（最新）'}`:'<b style="color:var(--red)">古い版</b>（版の出ないGAS。最新に貼り替えてください）'}</div><button class="btn" id="syQr">スマホをつなぐQRを出す</button><button class="btn gray" id="syNow">今すぐ同期</button><button class="btn gray" id="syOff">つなぐのをやめる</button>`:(SYNC_URL?passCardHTML(true)+'<details><summary class="muted">URLと合言葉を入れてつなぐ（くわしい設定）</summary>':'')+`<label class="f">GASのウェブアプリURL</label><input type="text" id="syUrl" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec"><label class="f">合言葉（GASのKEYと同じ）</label><input type="text" id="syKey" autocapitalize="off" autocomplete="off"><button class="btn" id="syGo">つなぐ</button><button class="btn gray" id="syScan">QRを読んでつなぐ（カメラ）</button>`+(SYNC_URL?'</details>':'')}<div id="syMsg"></div></div>
    <div class="card"><b>週間画像</b><label class="chk"><input type="checkbox" id="imgMemo" ${db.settings.imgMemo?'checked':''}>画像にメモも載せる</label><label class="chk"><input type="checkbox" id="imgAd" ${db.settings.imgAd?'checked':''}>画像に広告も載せる</label></div>
    <div class="card"><b>初期化</b><div class="muted" style="margin:6px 0">消す前に「書き出し」で控えを取ってください。</div><button class="btn red" id="rst">この端末のデータを全部消す</button></div>
    <div class="muted small" style="margin:0 4px">イベント ${db.bases.filter(b=>!isAd(b)).length} ／ 広告 ${db.bases.filter(isAd).length} ／ ルール ${db.rules.length} ／ 登録 ${db.events.length} ／ おススメ ${db.picks.length}</div>`;
@@ -1026,6 +1031,7 @@ const Sync=(()=>{
     const r=await fetch(method==='GET'?`${c.url}?key=${encodeURIComponent(c.key)}${q}&t=${Date.now()}`:c.url,
       method==='GET'?{cache:'no-store',redirect:'follow'}:{method:'POST',body:JSON.stringify(body),redirect:'follow'});
     const j=await r.json();
+    if(j&&j.ok){const g=j.gas||'';if(c.gas!==g){c.gas=g;put()}}
     if(!j.ok&&j.error==='key'){c.err='key';put();throw new Error('key')}
     if(!j.ok&&j.error==='locked'){c.err='locked';put();throw new Error('locked')}
     return j;
@@ -1399,7 +1405,8 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 n';
+const APP_VER='2026-12-20 o';
+const GAS_WANT='2026-12-20 o';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
