@@ -557,6 +557,37 @@ function adWeekHTML(w){
   }
   return h+'</div>';
 }
+// 広告セットを直したとき、すでに入っているそのイベント（from の日以降）の広告もそろえる。足した広告は付け、セットから外した広告は外す。変えた件数を返す
+function applyAdSet(d, b, from, oldAds) {
+  const nz = t => String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, '');
+  const dayDiff = (a, c) => { const p = s => { const m = String(s).split('-').map(Number); return new Date(m[0], m[1] - 1, m[2]); }; return Math.round((p(c) - p(a)) / 864e5); };
+  const plus = (s, n) => { const m = String(s).split('-').map(Number), x = new Date(m[0], m[1] - 1, m[2] + n); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); };
+  const same = (a, x) => a.baseId === x.baseId && (a.offset || 0) === (x.offset || 0);
+  const want = b.ads || [], old = oldAds || [];
+  let n = 0, seq = 0;
+  const drop = new Set();
+  d.events.filter(e => e.baseId === b.id && !e.parent && e.date >= from).forEach(e => {
+    const ch = d.events.filter(x => x.parent === e.id), used = new Set();
+    want.forEach(a => {
+      const off = a.offset || 0, td = plus(e.date, off);
+      let c = ch.find(x => !used.has(x.id) && x.baseId === a.baseId && dayDiff(e.date, x.date) === off && nz(x.memo) === nz(a.memo))
+           || ch.find(x => !used.has(x.id) && x.baseId === a.baseId && dayDiff(e.date, x.date) === off);
+      if (c) { used.add(c.id); return; }
+      const loose = d.events.find(x => !x.parent && x.date === td && x.baseId === a.baseId && nz(x.memo) === nz(a.memo || ''));
+      if (loose) { loose.parent = e.id; used.add(loose.id); n++; return; }
+      const id = e.id + '_a' + Date.now().toString(36) + (seq++).toString(36);
+      d.events.push({ id: id, date: td, baseId: a.baseId, memo: a.memo || '', cost: null, parent: e.id }); used.add(id); n++;
+    });
+    // 前のセットにあって今のセットから外したものだけ外す
+    ch.forEach(x => {
+      if (used.has(x.id)) return;
+      const off = dayDiff(e.date, x.date), it = { baseId: x.baseId, offset: off };
+      if (old.some(a => same(a, it)) && !want.some(a => same(a, it))) { drop.add(x.id); n++; }
+    });
+  });
+  if (drop.size) d.events = d.events.filter(x => !drop.has(x.id));
+  return n;
+}
 function adLine(e){
   const ch=childrenOf(e.id);
   if(!ch.length) return '';
@@ -763,7 +794,7 @@ function openBaseSheet(b,asAd){
    <div id="evOnly">
      <label class="f">ルール（このイベントを数えるもの）</label>
      <div>${cRules.map(r=>`<label class="chk"><input type="checkbox" data-rm="${r.id}" ${r.members.includes(b.id)?'checked':''}><span class="grow">${esc(r.name)}<span class="muted"> ${r.unit==='week'?'週':'月'}${rangeWords(r)}</span></span></label>`).join('')||'<div class="muted">ルールはまだありません</div>'}</div>
-     <label class="f">広告セット（登録すると自動で付く）</label>
+     <label class="f">広告セット（登録すると自動で付く。直すと今日以降に入っている分もそろえる）</label>
      <div id="bads"></div>
      <details><summary>＋ 広告を足す</summary><div class="pick" id="baddpick">${db.bases.filter(isAd).map(x=>`<button type="button" data-na="${x.id}">${esc(x.name)}</button>`).join('')||'<span class="muted">先に「広告の種類」を登録してください</span>'}</div></details>
    </div>
@@ -797,12 +828,15 @@ function openBaseSheet(b,asAd){
     const nums=s=>s.split(/[,、\s]+/).filter(x=>x!=='').map(Number).filter(n=>!isNaN(n));
     $('#bS').onclick=()=>{
       const name=$('#bn').value.trim(); if(!name){$('#bn').focus();return}
+      const oldAds=JSON.parse(JSON.stringify(b.ads||[]));
       Object.assign(b,{name,short:$('#bsh').value.trim(),kind,cat:$('#bc').value,color:$('#bco').value,cost:Number($('#bcost').value||0),
         digits:nums($('#bdig').value).filter(n=>n>=0&&n<=9),days:nums($('#bdays').value).filter(n=>n>=1&&n<=31),zorome:$('#bzo').checked,
         withBases:[...$('#bwith').querySelectorAll('.sel')].map(x=>x.dataset.w),autoPlace:$('#bauto').checked,external:$('#bext').checked,weekly:$('#bwk').checked,
         note:$('#bnote').value.trim(),ads:kind==='ad'?[]:ads.map(a=>({baseId:a.baseId,memo:a.memo||'',offset:a.offset||0}))});
       if(kind!=='ad') document.querySelectorAll('[data-rm]').forEach(c=>{const r=db.rules.find(x=>x.id===c.dataset.rm);const has=r.members.includes(b.id);if(c.checked&&!has)r.members.push(b.id);if(!c.checked&&has)r.members=r.members.filter(m=>m!==b.id)});
-      if(isNew) db.bases.push(b); save(); closeSheet(); render();
+      if(isNew) db.bases.push(b);
+      if(!isNew&&kind!=='ad') applyAdSet(db,b,today(),oldAds);   // 今日以降に入っているこのイベントの広告もそろえる
+      save(); closeSheet(); render();
     };
     if(!isNew){let armed=false;$('#bD').onclick=ev=>{if(!armed){armed=true;ev.target.textContent='もう一度押すと削除';return}
       const ids=new Set(db.events.filter(e=>e.baseId===b.id).map(e=>e.id));
@@ -1365,7 +1399,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 m';
+const APP_VER='2026-12-20 n';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
