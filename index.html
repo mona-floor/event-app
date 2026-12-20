@@ -834,7 +834,7 @@ const Sync=(()=>{
     if(c.err==='key') return '☁ 合言葉が違います';
     if(c.err) return '☁ 保存できませんでした';
     if(c.dirty) return '☁ 保存待ち';
-    return '☁ 保存済み'+(c.at?` ${c.at.slice(5,16).replace('T',' ')}`:'');
+    return '☁ 保存済み'+(c.at?` ${c.at.slice(5,16).replace('T',' ')}`:'')+(c.sh==null?'':c.sh==='ok'?'・スプシ反映':'・スプシに反映できませんでした');
   }
   async function req(method,body,q=''){
     const r=await fetch(method==='GET'?`${c.url}?key=${encodeURIComponent(c.key)}${q}&t=${Date.now()}`:c.url,
@@ -850,7 +850,7 @@ const Sync=(()=>{
     busy=true;show();
     try{
       const j=await req('POST',{key:c.key,baseRev:c.rev||0,force:!!force,data:db});
-      if(j.ok){c.rev=j.rev;c.dirty=false;c.err='';c.at=new Date(Date.now()+9*36e5).toISOString();put()}
+      if(j.ok){c.rev=j.rev;c.dirty=false;c.err='';c.sh=j.sheet;c.at=new Date(Date.now()+9*36e5).toISOString();put()}
       else if(j.error==='conflict'){
         localStorage.setItem('ekimona_event_conflict',JSON.stringify(db));
         const g=await req('GET');busy=false;load(g.data,g.rev);render();
@@ -1114,7 +1114,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 c';
+const APP_VER='2026-12-20 d';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
