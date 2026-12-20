@@ -82,6 +82,23 @@ main{padding:10px 10px 96px;max-width:760px;margin:0 auto}
 .btn.gray{background:#eef0f3;color:#111827}
 .btn.red{background:var(--red);color:#fff}
 #ov{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:20;display:none}
+/* PC（横幅1100px以上）：画面いっぱい・カレンダー大きく・右に週の一覧・入力は右側に開く */
+@media (min-width:1100px){
+  main{max-width:none;padding:16px 24px 40px}
+  main:not(.cal){max-width:1040px}
+  nav{max-width:900px;margin:0 auto}
+  .pcwrap{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;align-items:start}
+  .pcside{position:sticky;top:104px;max-height:calc(100vh - 120px);overflow:auto}
+  .pcside .h2{margin-top:0}
+  .cell{min-height:124px;padding:5px 4px 4px}
+  .cell.selw{background:#eff6ff}
+  .dn{font-size:15px}
+  .gh{font-size:13px;padding:6px 0}
+  .tg{font-size:12.5px;line-height:1.5;padding:0 5px;margin:2px 2px 0}
+  .pk{font-size:12.5px;line-height:1.5}
+  .more{font-size:12px}
+  #sheet{left:auto;right:0;top:0;bottom:0;max-height:none;width:500px;max-width:none;margin:0;border-radius:0;box-shadow:-10px 0 30px rgba(0,0,0,.18);padding-top:16px}
+}
 #sheet{position:fixed;left:0;right:0;bottom:0;max-height:90vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;z-index:21;padding:8px 14px calc(18px + env(safe-area-inset-bottom));display:none;max-width:760px;margin:0 auto}
 #sheet:before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:#d1d5db;margin:0 auto 10px}
 .show{display:block!important}
@@ -359,6 +376,7 @@ function render(){
   else $('#title').textContent=({base:'イベントと広告',rule:'ルール',set:'設定'})[tab];
   if(tab==='pick'){const[y,m]=cur.split('-');$('#title').textContent=`おススメ機種 ${y}年${Number(m)}月`}
   $('#fab').style.display=tab==='set'||(tab==='cal'&&!db.bases.length)?'none':'block';
+  view.className=tab==='cal'?'cal':'';
   ({cal:renderCal,pick:renderPicks,base:renderBases,rule:renderRules,set:renderSet})[tab]();
 }
 
@@ -377,6 +395,7 @@ function summaryHTML(mk,iss){
   return `<div class="card"><div class="row"><div class="grow badges">${b}${nRed?`<span class="bdg red">違反 ${nRed}</span>`:''}${nYel?`<span class="bdg yel">注意 ${nYel}</span>`:''}${!nRed&&!nYel?'<span class="bdg ok">違反なし</span>':''}</div><button class="iconbtn" id="menu" aria-label="メニュー">⋯</button></div>
   <div class="muted" style="margin-top:6px">${Number(mk.slice(5))}月の広告費 <b style="color:${bud!=null&&cost>bud?'var(--red)':'inherit'}">${yen(cost)}</b>${bud!=null?` / 予算 ${yen(bud)}`:''}</div></div>`;
 }
+const WIDE=()=>window.innerWidth>=1100;
 function renderCal(){
   const needPass=SYNC_URL&&!Sync.cfg().url;
   if(!db.bases.length){
@@ -391,7 +410,13 @@ function renderCal(){
   const iss=computeIssues(db.events);
   let h=(needPass?passCardHTML(false):'')+`<div class="seg"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div>`;
   h+=`<label class="toggle"><input type="checkbox" id="pickMode" ${pickMode?'checked':''}>おススメ機種カレンダーにする<span class="kd S" style="margin-left:6px">S</span>スロット<span class="kd P" style="margin-left:6px">P</span>パチンコ</label>`;
-  if(pickMode){
+  if(WIDE()&&mode==='month'){
+    // PC：左に月のカレンダー、右に選んだ週の一覧（日付を押すと右が切り替わる）
+    if(!weeksOf(cur).includes(wcur)) wcur=mondayOf(today().startsWith(cur)?today():cur+'-01');
+    const left=pickMode?pickSummaryHTML(cur)+pickMonthHTML(cur):summaryHTML(cur,iss)+monthHTML(cur,iss);
+    const right=`<div class="h2">${md(wcur)}〜${md(addDays(wcur,6))} の週</div>`+(pickMode?pickWeekHTML(wcur):weekHTML(wcur,iss));
+    h+=`<div class="pcwrap"><div>${left}</div><div class="pcside">${right}</div></div>`;
+  }else if(pickMode){
     h+=pickSummaryHTML(mode==='month'?cur:addDays(wcur,3).slice(0,7));
     h+=mode==='month'?pickMonthHTML(cur):pickWeekHTML(wcur);
   }else{
@@ -409,7 +434,7 @@ function renderCal(){
     if(mode==='week') wcur=mondayOf(cur===today().slice(0,7)?today():cur+'-01'); else cur=addDays(wcur,3).slice(0,7);
     render();
   });
-  view.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{const d=b.dataset.day;wcur=mondayOf(d);mode='week';cur=addDays(wcur,3).slice(0,7);render();const el=document.getElementById('d'+d);el&&el.scrollIntoView&&el.scrollIntoView({block:'center'})});
+  view.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{const d=b.dataset.day;if(WIDE()&&mode==='month'){wcur=mondayOf(d);render();const el=document.getElementById('d'+d);el&&el.scrollIntoView&&el.scrollIntoView({block:'nearest'});return}wcur=mondayOf(d);mode='week';cur=addDays(wcur,3).slice(0,7);render();const el=document.getElementById('d'+d);el&&el.scrollIntoView&&el.scrollIntoView({block:'center'})});
   view.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>openEventSheet({date:b.dataset.add}));
   view.querySelectorAll('[data-ev]').forEach(b=>b.onclick=()=>openEventSheet(db.events.find(e=>e.id===b.dataset.ev)));
   view.querySelectorAll('[data-img]').forEach(b=>b.onclick=()=>openImage(b.dataset.img));
@@ -424,8 +449,9 @@ function monthHTML(mk,iss){
       const d=addDays(w,i), dt=parse(d), wd=dt.getDay(), hn=holiday(d);
       const evs=mainEventsOn(d);
       const lv=lvOf(db.events.filter(e=>e.date===d).flatMap(e=>iss.ev[e.id]||[]));
-      const tags=evs.slice(0,3).map(e=>{const b=baseById(e.baseId);return `<span class="tg" style="background:${b.color}">${esc(shortName(b))}</span>`}).join('');
-      h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${wred?'wred':''} ${d===t?'today':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}</span>${lv?`<span class="dot ${lv}"></span>`:''}</div>${tags}${evs.length>3?`<div class="more">+${evs.length-3}</div>`:''}</button>`;
+      const wide=WIDE(),lim=wide?6:3;
+      const tags=evs.slice(0,lim).map(e=>{const b=baseById(e.baseId);return `<span class="tg" style="background:${b.color}">${esc(wide?b.name+(e.memo?'（'+e.memo+'）':''):shortName(b))}</span>`}).join('');
+      h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${wred?'wred':''} ${d===t?'today':''} ${wide&&mondayOf(d)===wcur?'selw':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}${wide&&hn?` <span style="font-weight:400;font-size:11px">${esc(hn)}</span>`:''}</span>${lv?`<span class="dot ${lv}"></span>`:''}</div>${tags}${evs.length>lim?`<div class="more">+${evs.length-lim}</div>`:''}</button>`;
     }
   }
   return h+'</div><div class="muted" style="margin:8px 2px">日付を押すとその週を開きます。赤い点は違反、黄色は注意、赤い下線は週の上限超えです。</div>';
@@ -975,7 +1001,7 @@ function pickMonthHTML(mk){
     const ps=picksOn(d);
     const lv=ps.some(p=>red.has(p.id))?'red':'';
     const sorted=[...ps].sort((a,b)=>(isNewOn(b,d)?1:0)-(isNewOn(a,d)?1:0));
-    h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${d===t?'today':''} ${lineupChanged(d)?'chg':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}</span>${lv?'<span class="dot red"></span>':''}</div>${sorted.slice(0,4).map(p=>{const n=isNewOn(p,d);return `<span class="pk ${p.kind} ${n?'new':''}">${n?'<span class="nb">新</span>':''}${esc(p.name)}<span class="dno">${dayNo(p,d)}</span></span>`}).join('')}${ps.length>4?`<div class="more">+${ps.length-4}</div>`:''}</button>`;
+    h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${d===t?'today':''} ${lineupChanged(d)?'chg':''} ${WIDE()&&mondayOf(d)===wcur?'selw':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}</span>${lv?'<span class="dot red"></span>':''}</div>${sorted.slice(0,WIDE()?9:4).map(p=>{const n=isNewOn(p,d);return `<span class="pk ${p.kind} ${n?'new':''}">${n?'<span class="nb">新</span>':''}${esc(p.name)}<span class="dno">${dayNo(p,d)}</span></span>`}).join('')}${ps.length>(WIDE()?9:4)?`<div class="more">+${ps.length-(WIDE()?9:4)}</div>`:''}</button>`;
   }
   return h+'</div><div class="muted" style="margin:8px 2px">青はスロット(S)、赤はパチンコ(P)。<span class="nbg" style="margin:0">新</span>はその日から入った機種（新しく入った・入れ替わり）で、色を濃くしています。黄色いマスは前日から顔ぶれが変わった日です。日付を押すとその週を開きます。</div>';
 }
@@ -1229,7 +1255,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 i';
+const APP_VER='2026-12-20 j';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
@@ -1261,6 +1287,8 @@ $('#fab').onclick=()=>{
 };
 render();
 Sync.start();
+// 画面の幅がPC⇔スマホで変わったら描き直す
+{let lw=WIDE(),t;window.addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(()=>{if(WIDE()!==lw){lw=WIDE();if(!$('#sheet').classList.contains('show'))render()}},200)})}
 if(pendingJoin){const o=pendingJoin;pendingJoin=null;runJoin(o)}
 // このフォルダ専用（機種評価メモとは別のアプリとして動かす）
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js',{scope:'./',updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{});
