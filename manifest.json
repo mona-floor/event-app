@@ -1,7 +1,7 @@
 {
  "name": "駅モナ 月間イベント",
  "short_name": "月間イベント",
- "id": "./",
+ "id": "/event-app/",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
