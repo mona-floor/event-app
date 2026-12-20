@@ -542,6 +542,7 @@ function openEventSheet(e){
       if(!st.baseId||!$('#fDate').value) return;
       const cv=$('#fCost').value.trim();
       const obj={id:e.id||uid(),date:$('#fDate').value,baseId:st.baseId,memo:$('#fMemo').value.trim(),cost:cv===''?null:Number(cv)};
+      if(!isNew){const old=db.events.find(x=>x.id===e.id);if(old&&(old.date!==obj.date||old.baseId!==obj.baseId))dropLooseFor(old)}
       if(isNew) db.events.push(obj); else Object.assign(db.events.find(x=>x.id===e.id),obj);
       db.events=db.events.filter(x=>x.parent!==obj.id);
       if(!isAd(baseById(obj.baseId))) for(const a of st.ads.filter(a=>a.on)) db.events.push({id:uid(),date:addDays(obj.date,a.offset),baseId:a.baseId,memo:a.memo,cost:null,parent:obj.id});
@@ -549,7 +550,7 @@ function openEventSheet(e){
       cur=obj.date.slice(0,7); if(mode==='week') wcur=mondayOf(obj.date);
       render();
     };
-    if(!isNew){let armed=false;$('#fDel').onclick=ev=>{if(!armed){armed=true;ev.target.textContent='もう一度押すと削除（広告セットも消えます）';return}db.events=db.events.filter(x=>x.id!==e.id&&x.parent!==e.id);save();closeSheet();render()}}
+    if(!isNew){let armed=false;$('#fDel').onclick=ev=>{if(!armed){armed=true;ev.target.textContent='もう一度押すと削除（広告セットも消えます）';return}dropLooseFor(e);db.events=db.events.filter(x=>x.id!==e.id&&x.parent!==e.id);save();closeSheet();render()}}
     $('#fCancel').onclick=closeSheet;
   });
 }
@@ -576,6 +577,11 @@ function openBudget(mk){
 }
 function autoTargets(b,mk){
   return monthDays(mk).filter(d=>{const n=parse(d).getDate();return b.digits.includes(n%10)||b.days.includes(n)||(b.zorome&&isZorome(d))||db.events.some(x=>x.date===d&&b.withBases.includes(x.baseId))});
+}
+// 紐づいていない（単独の）広告でも、イベントの広告セットと同じ日・同じ中身なら一緒に消す（動かす・消すとき）
+function dropLooseFor(ev){
+  const b=baseById(ev.baseId);if(!b||isAd(b))return;
+  for(const a of b.ads||[]){const td=addDays(ev.date,a.offset||0);const i=db.events.findIndex(x=>!x.parent&&x.date===td&&x.baseId===a.baseId&&(x.memo||'')===(a.memo||''));if(i>=0)db.events.splice(i,1)}
 }
 function addWithAds(date,b){
   const id=uid();db.events.push({id,date,baseId:b.id,memo:'',cost:null});
@@ -1114,7 +1120,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 d';
+const APP_VER='2026-12-20 e';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
