@@ -402,6 +402,7 @@ function renderCal(){
   $('#pickMode').onchange=e=>{pickMode=e.target.checked;localStorage.setItem('ekimona_pickmode',pickMode?'1':'');render()};
   view.querySelectorAll('[data-pk]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openPickSheet(db.picks.find(x=>x.id===b.dataset.pk))});
   view.querySelectorAll('[data-addpk]').forEach(b=>b.onclick=()=>openPickSheet({start:b.dataset.addpk}));
+  view.querySelectorAll('[data-wkedit]').forEach(b=>b.onclick=()=>openWeekSheet(b.dataset.wkedit));
   view.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
     if(b.dataset.mode===mode) return;
     mode=b.dataset.mode;
@@ -988,7 +989,7 @@ function pickRow(p,w){
 }
 function pickWeekHTML(w){
   const ps=picksIn(w,addDays(w,6));
-  let h=`<div class="card"><div class="wk"><b>この週のおススメ機種</b><button class="sbtn" data-addpk="${w}">＋ 追加</button></div>`;
+  let h=`<div class="card"><div class="wk"><b>この週のおススメ機種</b><span><button class="sbtn" data-wkedit="${w}">まとめて編集</button> <button class="sbtn" data-addpk="${w}">＋ 追加</button></span></div>`;
   h+=ps.length?ps.map(p=>pickRow(p,w)).join(''):'<div class="empty">まだありません</div>';
   h+='</div><div class="card">';
   for(let i=0;i<7;i++){
@@ -997,19 +998,86 @@ function pickWeekHTML(w){
   }
   return h+'</div>';
 }
+/* ---------- 週ごとにまとめて ---------- */
+// その週（月〜日）に出ているS/Pの機種名（先に始まった順）
+function weekNames(w,kind){
+  return [...new Set(db.picks.filter(p=>p.kind===kind&&p.start<=addDays(w,6)&&p.end>=w)
+    .sort((a,b)=>runOf(a)[0].localeCompare(runOf(b)[0])||a.name.localeCompare(b.name,'ja')).map(p=>p.name))];
+}
+// その週の顔ぶれを names にする（外した機種はその週だけ抜き、足した機種はその週に入れて前後の週とつなぐ）
+function setWeek(w,kind,names){
+  const e=addDays(w,6),want=[...new Set(names.map(n=>canonName(n)).filter(Boolean))];
+  let changed=false;
+  for(const p of db.picks.filter(p=>p.kind===kind&&p.start<=e&&p.end>=w&&!want.includes(p.name))){
+    changed=true;
+    if(p.start>=w&&p.end<=e) db.picks=db.picks.filter(x=>x!==p);
+    else if(p.start<w&&p.end>e){db.picks.push({...p,id:uid(),start:addDays(e,1)});p.end=addDays(w,-1)}
+    else if(p.start<w) p.end=addDays(w,-1);
+    else p.start=addDays(e,1);
+  }
+  for(const n of want){
+    if(db.picks.some(p=>p.kind===kind&&p.name===n&&p.start<=w&&p.end>=e)) continue;
+    changed=true;
+    const prev=db.picks.find(p=>p.kind===kind&&p.name===n&&p.end===addDays(w,-1)&&p.span==='week');
+    if(prev) prev.end=e; else db.picks.push({id:uid(),kind,name:n,start:w,end:e,span:'week',note:''});
+    const me=prev||db.picks[db.picks.length-1];
+    const next=db.picks.find(p=>p!==me&&p.kind===kind&&p.name===n&&p.start===addDays(e,1)&&p.span==='week');
+    if(next){me.end=next.end;if(next.note&&!me.note)me.note=next.note;db.picks=db.picks.filter(x=>x!==next)}
+  }
+  if(changed) normalizePicks(db);
+  return changed;
+}
+function weekLineHTML(w){
+  const S=weekNames(w,'S'),P=weekNames(w,'P');
+  const chip=(k,n)=>{const p=db.picks.find(x=>x.kind===k&&x.name===n&&x.start<=addDays(w,6)&&x.end>=w);const nw=p&&runOf(p)[0]>=w;return `<span class="pk ${k} ${nw?'new':''}" style="display:inline-block;font-size:12px;padding:1px 6px;margin:2px 2px 0 0">${nw?'<span class="nb">新</span>':''}${esc(n)}</span>`};
+  return `<button class="pickrow" data-wkedit="${w}"><b>${md(w)}〜${md(addDays(w,6))}</b> <span class="muted">押すとまとめて編集</span><div>${S.map(n=>chip('S',n)).join('')||'<span class="muted">S なし</span>'}</div><div>${P.map(n=>chip('P',n)).join('')||'<span class="muted">P なし</span>'}</div></button>`;
+}
+function openWeekSheet(w){
+  const st={S:weekNames(w,'S'),P:weekNames(w,'P')};
+  const names=k=>[...new Set(db.picks.filter(x=>x.kind===k).map(x=>x.name))].sort((a,b)=>a.localeCompare(b,'ja'));
+  const draw=()=>{
+    for(const k of ['S','P']){
+      $('#wk'+k).innerHTML=st[k].map((n,i)=>`<span class="pk ${k}" style="display:inline-block;font-size:13px;padding:3px 8px;margin:3px 3px 0 0">${esc(n)} <button type="button" data-rm="${k}${i}" aria-label="${esc(n)}を外す" style="border:0;background:none;color:inherit;font-size:14px;padding:0 0 0 4px">×</button></span>`).join('')||'<span class="muted">なし</span>';
+      $('#wk'+k).querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{st[k].splice(Number(b.dataset.rm.slice(1)),1);draw()});
+    }
+  };
+  openSheet(`<h3>${md(w)}〜${md(addDays(w,6))} のおススメ機種</h3>
+   <button class="btn gray" id="wkPrev">先週と同じにする</button>
+   <div class="h2"><span class="kd S">S</span>スロット</div><div id="wkS"></div>
+   <div class="two"><input type="text" id="wkInS" list="wkNS" placeholder="機種名を足す"><button class="btn" type="button" id="wkAddS" style="margin:0">足す</button></div><datalist id="wkNS">${names('S').map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+   <div class="h2"><span class="kd P">P</span>パチンコ</div><div id="wkP"></div>
+   <div class="two"><input type="text" id="wkInP" list="wkNP" placeholder="機種名を足す"><button class="btn" type="button" id="wkAddP" style="margin:0">足す</button></div><datalist id="wkNP">${names('P').map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+   <div class="muted" style="margin-top:8px">外した機種はこの週だけ抜けます。足した機種は前後の週とつながります。</div>
+   <button class="btn" id="wkSave">保存</button><button class="btn gray" id="wkSave2">保存して来週も同じにする</button><button class="btn gray" id="wkC">閉じる</button>`,()=>{
+    draw();
+    for(const k of ['S','P']){
+      const add=()=>{const n=canonName($('#wkIn'+k).value);if(n&&!st[k].includes(n))st[k].push(n);$('#wkIn'+k).value='';draw()};
+      $('#wkAdd'+k).onclick=add;$('#wkIn'+k).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add()}};
+    }
+    $('#wkPrev').onclick=()=>{const pw=addDays(w,-7);st.S=weekNames(pw,'S');st.P=weekNames(pw,'P');draw()};
+    const saveTo=ws=>{let ch=false;for(const x of ws){ch=setWeek(x,'S',st.S)||ch;ch=setWeek(x,'P',st.P)||ch}if(ch)save();closeSheet();render()};
+    $('#wkSave').onclick=()=>saveTo([w]);
+    $('#wkSave2').onclick=()=>saveTo([w,addDays(w,7)]);
+    $('#wkC').onclick=closeSheet;
+  });
+}
+
 function renderPicks(){
   const mk=cur,a=mk+'-01',b=monthDays(mk).at(-1);
   const ps=picksIn(a,b);
-  let h=`<div class="muted" style="margin:0 2px 8px">おススメ機種を週間・月間・指定期間で登録します。同じ機種は1週間以上続けて出します（途中から足した機種も、足した日から1週間）。</div>`;
+  let h=`<div class="muted" style="margin:0 2px 8px">週ごとに機種を並べるだけで登録できます。続けて出す週は自動でつながります。同じ機種は1週間以上続けて出します。</div>`;
+  h+=`<div class="h2">週ごと（${Number(mk.slice(5))}月）</div><div class="card">${weeksOf(mk).map(weekLineHTML).join('')}</div>`;
+  h+=`<details><summary class="h2" style="cursor:pointer">機種ごとの期間（月間・指定期間・備考はこちら）</summary>`;
   for(const k of ['S','P']){
     const l=ps.filter(p=>p.kind===k);
     h+=`<div class="h2"><span class="kd ${k}">${k}</span>${k==='S'?'スロット':'パチンコ'}（${Number(mk.slice(5))}月にかかるもの ${l.length}）</div><div class="card">${l.map(p=>{const [rs]=runOf(p);return pickRow(p,rs.startsWith(mk)?mondayOf(rs):null)}).join('')||'<div class="empty">まだありません</div>'}</div>`;
   }
-  h+=`<button class="btn" id="pkAdd">＋ おススメ機種を登録</button>`;
+  h+=`<button class="btn" id="pkAdd">＋ おススメ機種を登録</button></details>`;
   const groups={};for(const [a,c] of Object.entries(db.settings.pickAlias||{}))(groups[c]=groups[c]||[]).push(a);
   h+=`<div class="h2">機種名の別名</div><div class="card"><div class="muted" style="margin-bottom:6px">同じ機種の呼び方を登録すると、どの名前で入れても1機種として数えます（1週間ルール・「新」・何日目も合わせて判定）。</div>${Object.keys(groups).sort((a,b)=>a.localeCompare(b,'ja')).map(c=>`<button class="pickrow" data-al="${esc(c)}"><b>${esc(c)}</b> <span class="muted">＝ ${groups[c].map(esc).join('・')}</span></button>`).join('')||'<div class="empty">まだありません</div>'}<button class="sbtn" id="alAdd" style="margin-top:8px">＋ 別名を登録</button></div>`;
   view.innerHTML=h;
   view.querySelectorAll('[data-al]').forEach(x=>x.onclick=()=>openAliasSheet(x.dataset.al));
+  view.querySelectorAll('[data-wkedit]').forEach(x=>x.onclick=()=>openWeekSheet(x.dataset.wkedit));
   $('#alAdd').onclick=()=>openAliasSheet('');
   view.querySelectorAll('[data-pk]').forEach(x=>x.onclick=()=>openPickSheet(db.picks.find(p=>p.id===x.dataset.pk)));
   $('#pkAdd').onclick=()=>openPickSheet({});
@@ -1137,7 +1205,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 g';
+const APP_VER='2026-12-20 h';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
