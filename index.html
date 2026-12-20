@@ -378,16 +378,18 @@ function summaryHTML(mk,iss){
   <div class="muted" style="margin-top:6px">${Number(mk.slice(5))}月の広告費 <b style="color:${bud!=null&&cost>bud?'var(--red)':'inherit'}">${yen(cost)}</b>${bud!=null?` / 予算 ${yen(bud)}`:''}</div></div>`;
 }
 function renderCal(){
+  const needPass=SYNC_URL&&!Sync.cfg().url;
   if(!db.bases.length){
-    view.innerHTML=`<div class="card"><b>はじめに</b><div class="muted" style="margin:6px 0">データのファイル（.json または .txt）を読み込むと、イベント・ルール・予定が入ります。データはこの端末の中だけに保存されます。</div>
+    view.innerHTML=(needPass?passCardHTML(true):'')+`<div class="card"><b>はじめに</b><div class="muted" style="margin:6px 0">データのファイル（.json または .txt）を読み込むと、イベント・ルール・予定が入ります。データはこの端末の中だけに保存されます。</div>
       <label class="btn">データを読み込む<input type="file" id="imp0" accept=".json,.txt,application/json,text/plain" style="display:none"></label><div id="imp0Msg"></div>
       <button class="btn gray" id="blank">空のまま始める</button></div>`;
     $('#imp0').onchange=ev=>{const f=ev.target.files[0];if(!f)return;importFile(f,ok=>ok?render():$('#imp0Msg').innerHTML='<div class="msg red">このファイルは読み込めません</div>')};
     $('#blank').onclick=()=>{tab='base';render()};
+    wirePassCard();
     return;
   }
   const iss=computeIssues(db.events);
-  let h=`<div class="seg"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div>`;
+  let h=(needPass?passCardHTML(false):'')+`<div class="seg"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div>`;
   h+=`<label class="toggle"><input type="checkbox" id="pickMode" ${pickMode?'checked':''}>おススメ機種カレンダーにする<span class="kd S" style="margin-left:6px">S</span>スロット<span class="kd P" style="margin-left:6px">P</span>パチンコ</label>`;
   if(pickMode){
     h+=pickSummaryHTML(mode==='month'?cur:addDays(wcur,3).slice(0,7));
@@ -396,7 +398,7 @@ function renderCal(){
     h+=summaryHTML(mode==='month'?cur:addDays(wcur,3).slice(0,7),iss);
     h+=mode==='month'?monthHTML(cur,iss):weekHTML(wcur,iss);
   }
-  view.innerHTML=h;
+  view.innerHTML=h;wirePassCard();
   $('#pickMode').onchange=e=>{pickMode=e.target.checked;localStorage.setItem('ekimona_pickmode',pickMode?'1':'');render()};
   view.querySelectorAll('[data-pk]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openPickSheet(db.picks.find(x=>x.id===b.dataset.pk))});
   view.querySelectorAll('[data-addpk]').forEach(b=>b.onclick=()=>openPickSheet({start:b.dataset.addpk}));
@@ -746,7 +748,7 @@ function renderSet(){
    <label class="btn gray">読み込み（.json / .txt）<input type="file" id="imp" accept=".json,.txt,application/json,text/plain" style="display:none"></label>
    <div id="impMsg"></div></div>
    <div class="card"><b>自動保存（PC・スマホ共通）</b><div class="muted" style="margin:6px 0">自分のGoogleドライブ（GAS）に自動で保存し、PCとスマホで同じデータを使います。</div>
-   ${Sync.cfg().url?`<div class="msg ${Sync.cfg().err?'yel':'ok'}">${esc(Sync.label())}</div><button class="btn" id="syQr">スマホをつなぐQRを出す</button><button class="btn gray" id="syNow">今すぐ同期</button><button class="btn gray" id="syOff">つなぐのをやめる</button>`:`<label class="f">GASのウェブアプリURL</label><input type="text" id="syUrl" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec"><label class="f">合言葉（GASのKEYと同じ）</label><input type="text" id="syKey" autocapitalize="off" autocomplete="off"><button class="btn" id="syGo">つなぐ</button><button class="btn gray" id="syScan">QRを読んでつなぐ（カメラ）</button>`}<div id="syMsg"></div></div>
+   ${Sync.cfg().url?`<div class="msg ${Sync.cfg().err?'yel':'ok'}">${esc(Sync.label())}</div><button class="btn" id="syQr">スマホをつなぐQRを出す</button><button class="btn gray" id="syNow">今すぐ同期</button><button class="btn gray" id="syOff">つなぐのをやめる</button>`:(SYNC_URL?passCardHTML(true)+'<details><summary class="muted">URLと合言葉を入れてつなぐ（くわしい設定）</summary>':'')+`<label class="f">GASのウェブアプリURL</label><input type="text" id="syUrl" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec"><label class="f">合言葉（GASのKEYと同じ）</label><input type="text" id="syKey" autocapitalize="off" autocomplete="off"><button class="btn" id="syGo">つなぐ</button><button class="btn gray" id="syScan">QRを読んでつなぐ（カメラ）</button>`+(SYNC_URL?'</details>':'')}<div id="syMsg"></div></div>
    <div class="card"><b>週間画像</b><label class="chk"><input type="checkbox" id="imgMemo" ${db.settings.imgMemo?'checked':''}>画像にメモも載せる</label><label class="chk"><input type="checkbox" id="imgAd" ${db.settings.imgAd?'checked':''}>画像に広告も載せる</label></div>
    <div class="card"><b>初期化</b><div class="muted" style="margin:6px 0">消す前に「書き出し」で控えを取ってください。</div><button class="btn red" id="rst">この端末のデータを全部消す</button></div>
    <div class="muted small" style="margin:0 4px">イベント ${db.bases.filter(b=>!isAd(b)).length} ／ 広告 ${db.bases.filter(isAd).length} ／ ルール ${db.rules.length} ／ 登録 ${db.events.length} ／ おススメ ${db.picks.length}</div>`;
@@ -754,6 +756,7 @@ function renderSet(){
   $('#exp').onclick=()=>shareOrDownload(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}),`ekimona_events_${today()}.json`,'イベントデータ');
   $('#imp').onchange=ev=>{const f=ev.target.files[0];if(!f)return;importFile(f,ok=>{if(ok)render();else $('#impMsg').innerHTML='<div class="msg red">このファイルは読み込めません</div>'})};
   $('#imgMemo').onchange=e=>{db.settings.imgMemo=e.target.checked;save()};
+  wirePassCard();
   if($('#syGo'))$('#syGo').onclick=()=>{const url=$('#syUrl').value.trim(),key=$('#syKey').value.trim();
     if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)){$('#syMsg').innerHTML='<div class="msg red">GASのURL（https://script.google.com/…/exec）を入れてください</div>';return}
     if(!key){$('#syMsg').innerHTML='<div class="msg red">合言葉を入れてください</div>';return}
@@ -826,6 +829,18 @@ function openImage(w){
 
 /* ---------- 自動保存（GAS） ----------
    GASのURLと合言葉はこの端末だけに保存し、書き出しファイルには入れない */
+// パスワードだけでつなぐ：保存先（GAS）のURL。空のうちは従来どおりURLと合言葉を入れてつなぐ
+const SYNC_URL='';
+function passCardHTML(first){
+  return `<div class="card"><b>パスワードでつなぐ</b><div class="muted" style="margin:6px 0">${first?'PCやほかのスマホでも、パスワードを入れるだけで同じデータが開きます。':'この端末はまだ保存先につながっていません。'}</div>
+   <input type="password" id="pwIn" autocomplete="current-password" placeholder="パスワード（合言葉）"><button class="btn" id="pwGo">つなぐ</button><div id="pwMsg"></div></div>`;
+}
+function wirePassCard(){
+  const go=()=>{const k=$('#pwIn').value.trim();if(!k){$('#pwIn').focus();return}
+    $('#pwMsg').innerHTML='<div class="msg">つないでいます…</div>';Sync.connect(SYNC_URL,k).then(m=>{if($('#pwMsg'))$('#pwMsg').innerHTML=m;if(Sync.cfg().url&&!Sync.cfg().err)render()})};
+  if($('#pwGo'))$('#pwGo').onclick=go;
+  if($('#pwIn'))$('#pwIn').onkeydown=e=>{if(e.key==='Enter')go()};
+}
 const Sync=(()=>{
   const SK='ekimona_event_sync';
   let c; try{c=JSON.parse(localStorage.getItem(SK))||{}}catch(e){c={}}
@@ -838,6 +853,7 @@ const Sync=(()=>{
     if(busy) return '☁ 保存中…';
     if(c.err==='offline') return '☁ 通信なし・あとで保存します';
     if(c.err==='key') return '☁ 合言葉が違います';
+    if(c.err==='locked') return '☁ 入力ミスが続いたので15分止めています';
     if(c.err) return '☁ 保存できませんでした';
     if(c.dirty) return '☁ 保存待ち';
     return '☁ 保存済み'+(c.at?` ${c.at.slice(5,16).replace('T',' ')}`:'')+(c.sh==null?'':c.sh==='ok'?'・スプシ反映':'・スプシに反映できませんでした');
@@ -847,6 +863,7 @@ const Sync=(()=>{
       method==='GET'?{cache:'no-store',redirect:'follow'}:{method:'POST',body:JSON.stringify(body),redirect:'follow'});
     const j=await r.json();
     if(!j.ok&&j.error==='key'){c.err='key';put();throw new Error('key')}
+    if(!j.ok&&j.error==='locked'){c.err='locked';put();throw new Error('locked')}
     return j;
   }
   const sheetOpen=()=>$('#sheet').classList.contains('show');
@@ -894,7 +911,7 @@ const Sync=(()=>{
         $('#cnL').onclick=()=>{c.dirty=true;put();closeSheet();push(true).then(render)};
       });
       return '';
-    }catch(e){return `<div class="msg red">${e.message==='key'?'合言葉が違います':'つながりません。URLを確かめてください'}</div>`}
+    }catch(e){if(url===SYNC_URL&&e.message!=='offline'){c={};put()}return `<div class="msg red">${e.message==='key'?(url===SYNC_URL?'パスワードが違います':'合言葉が違います'):e.message==='locked'?'入力ミスが続いたため止めています。15分ほどしてから試してください':'つながりません。URLを確かめてください'}</div>`}
   }
   return {
     cfg:()=>c, label, connect, pull, push,
@@ -1120,7 +1137,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 e';
+const APP_VER='2026-12-20 f';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
