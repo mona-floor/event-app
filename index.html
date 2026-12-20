@@ -808,6 +808,8 @@ function openBaseSheet(b,asAd){
       const ids=new Set(db.events.filter(e=>e.baseId===b.id).map(e=>e.id));
       db.events=db.events.filter(e=>!ids.has(e.id)&&!ids.has(e.parent));
       db.bases=db.bases.filter(x=>x.id!==b.id);
+      // スプシのマスタから足したものは、消したら足し直さない（GAS が見る）
+      if(/^m_/.test(b.id)){db.settings.masterIgnore=db.settings.masterIgnore||[];if(!db.settings.masterIgnore.includes(b.id))db.settings.masterIgnore.push(b.id)}
       db.rules.forEach(r=>{r.members=r.members.filter(m=>m!==b.id)});
       db.bases.forEach(x=>{x.withBases=x.withBases.filter(m=>m!==b.id);x.ads=x.ads.filter(a=>a.baseId!==b.id)});
       save();closeSheet();render()}}
@@ -1363,7 +1365,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 l';
+const APP_VER='2026-12-20 m';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
