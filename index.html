@@ -1001,7 +1001,14 @@ const Sync=(()=>{
     busy=true;show();
     try{
       const j=await req('POST',{key:c.key,baseRev:c.rev||0,force:!!force,data:db});
-      if(j.ok){c.rev=j.rev;c.dirty=false;c.err='';c.sh=j.sheet;c.at=new Date(Date.now()+9*36e5).toISOString();put()}
+      if(j.ok){
+        c.rev=j.rev;c.dirty=false;c.err='';c.sh=j.sheet;c.at=new Date(Date.now()+9*36e5).toISOString();put();
+        // スプシ側（GAS）が保存のあとに足した分で版が進んでいたら、すぐ黙って読み直す（次の保存が「ほかの端末の変更」にならないように）
+        try{
+          const r=j.reload?{ok:true,rev:j.rev+1}:await req('GET','','&action=rev');
+          if(r.ok&&r.rev>c.rev&&!c.dirty){const g=await req('GET');if(!c.dirty&&g.ok){busy=false;if(sheetOpen()){deferred=true}else{load(g.data,g.rev);render()}}}
+        }catch(e){}
+      }
       else if(j.error==='conflict'){
         localStorage.setItem('ekimona_event_conflict',JSON.stringify(db));
         const g=await req('GET');busy=false;load(g.data,g.rev);render();
@@ -1356,7 +1363,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 k';
+const APP_VER='2026-12-20 l';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
