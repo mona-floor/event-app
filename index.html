@@ -275,7 +275,7 @@ function upgrade(d){
   // 機種名の別名：乙女・戦国乙女5は乙女5と同じ機種（2026-12-20 コクボさん）。1回だけ既定を入れる
   d.settings.pickAlias=d.settings.pickAlias||{};
   if(!d.settings.aliasSeeded){Object.assign(d.settings.pickAlias,{'乙女':'乙女5','戦国乙女5':'乙女5'});d.settings.aliasSeeded=true}
-  const fixed=normalizePicks(d)+splitXLine(d);
+  const fixed=normalizePicks(d)+splitXLine(d)+trimAdDup(d);
   d.version=2;
   return fixed;
 }
@@ -557,6 +557,30 @@ function adWeekHTML(w){
   }
   return h+'</div>';
 }
+// イベントの広告セットより多く付いている同じ広告（同じ日・同じ媒体が2つ）を、セットの数まで減らす。減らした件数を返す
+function trimAdDup(d) {
+  const nz = t => String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, '');
+  const bm = {}; d.bases.forEach(b => bm[b.id] = b);
+  const byParent = {}; d.events.forEach(e => { if (e.parent) (byParent[e.parent] = byParent[e.parent] || []).push(e); });
+  const drop = new Set();
+  d.events.forEach(p => {
+    const ch = byParent[p.id]; if (!ch || ch.length < 2 || !bm[p.baseId]) return;
+    const groups = {};
+    ch.forEach(x => { const k = x.baseId + '|' + x.date; (groups[k] = groups[k] || []).push(x); });
+    Object.keys(groups).forEach(k => {
+      const g = groups[k]; if (g.length < 2) return;
+      const off = Math.round((new Date(g[0].date + 'T00:00:00') - new Date(p.date + 'T00:00:00')) / 864e5);
+      const items = (bm[p.baseId].ads || []).filter(a => a.baseId === g[0].baseId && (a.offset || 0) === off);
+      if (!items.length || g.length <= items.length) return;   // セットに無いもの（手で足したもの）はそのまま
+      const keep = [];
+      items.forEach(a => { const x = g.find(y => keep.indexOf(y) < 0 && nz(y.memo) === nz(a.memo)); if (x) keep.push(x); });
+      g.forEach(y => { if (keep.length < items.length && keep.indexOf(y) < 0) keep.push(y); });
+      g.forEach(y => { if (keep.indexOf(y) < 0) drop.add(y.id); });
+    });
+  });
+  if (drop.size) d.events = d.events.filter(e => !drop.has(e.id));
+  return drop.size;
+}
 // 広告セットを直したとき、すでに入っているそのイベント（from の日以降）の広告もそろえる。足した広告は付け、セットから外した広告は外す。変えた件数を返す
 function applyAdSet(d, b, from, oldAds) {
   const nz = t => String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, '');
@@ -583,11 +607,11 @@ function applyAdSet(d, b, from, oldAds) {
       const id = e.id + '_a' + Date.now().toString(36) + (seq++).toString(36);
       d.events.push({ id: id, date: td, baseId: a.baseId, memo: a.memo || '', cost: null, parent: e.id }); used.add(id); n++;
     });
-    // 前のセットにあって今のセットから外したものだけ外す
+    // セットで付いた広告のうち、今のセットで使われなかったもの（外した広告・2つ重なった余り）を外す。手で足した別の広告は残す
     ch.forEach(x => {
       if (used.has(x.id)) return;
       const off = dayDiff(e.date, x.date), it = { baseId: x.baseId, offset: off };
-      if (old.some(a => same(a, it)) && !want.some(a => same(a, it))) { drop.add(x.id); n++; }
+      if (old.some(a => same(a, it)) || want.some(a => same(a, it))) { drop.add(x.id); n++; }
     });
   });
   if (drop.size) d.events = d.events.filter(x => !drop.has(x.id));
@@ -1405,8 +1429,8 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 o';
-const GAS_WANT='2026-12-20 o';   // この版のアプリに合うGAS
+const APP_VER='2026-12-20 p';
+const GAS_WANT='2026-12-20 p';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
