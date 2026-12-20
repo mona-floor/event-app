@@ -136,6 +136,11 @@ details summary{font-size:12px;color:var(--sub);padding:8px 0;cursor:pointer}
 .endbg{display:inline-block;font-size:11px;border-radius:6px;padding:1px 6px;margin-left:4px;background:#e5e7eb;color:#374151}
 .inst{display:flex;align-items:center;gap:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:13px;width:100%;text-align:left}
 .inst b{flex:1}
+.mchips{display:flex;flex-wrap:wrap;gap:6px}
+.mchip{border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:4px 10px;font-size:13px;color:#374151;border-left:6px solid var(--mc,#9ca3af)}
+.mchip.on{background:#111827;color:#fff;border-color:#111827;border-left-color:var(--mc,#9ca3af)}
+.adr{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid #e5e7eb;background:#fff;border-radius:10px;padding:6px 8px;margin-bottom:4px;font-size:14px}
+.adr .med{color:#fff;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 7px;white-space:nowrap}
 .toggle{display:flex;align-items:center;gap:8px;font-size:14px;margin:0 2px 8px}.toggle input{width:20px;height:20px}
 .imgwrap img{width:100%;border:1px solid var(--line);border-radius:10px}
 </style>
@@ -270,10 +275,45 @@ function upgrade(d){
   // 機種名の別名：乙女・戦国乙女5は乙女5と同じ機種（2026-12-20 コクボさん）。1回だけ既定を入れる
   d.settings.pickAlias=d.settings.pickAlias||{};
   if(!d.settings.aliasSeeded){Object.assign(d.settings.pickAlias,{'乙女':'乙女5','戦国乙女5':'乙女5'});d.settings.aliasSeeded=true}
-  const fixed=normalizePicks(d);
+  const fixed=normalizePicks(d)+splitXLine(d);
   d.version=2;
   return fixed;
 }
+// X・LINE を「X」と「LINE」の別の広告に分ける（2026-12-20 コクボさん）。1回だけ。GAS の splitXLine と同じ中身
+function splitXLine(d){
+  d.settings=d.settings||{};
+  if(d.settings.xlineSplit) return 0;
+  const mk=(id,name,color,cost)=>({id:id,name:name,short:name,cat:'告知・広告',kind:'ad',color:color,cost:cost||0,digits:[],days:[],zorome:false,withBases:[],autoPlace:false,external:false,weekly:false,note:'',ads:[]});
+  const bx=d.bases.filter(b=>b.id==='bx')[0];
+  const has=id=>d.bases.some(b=>b.id===id);
+  const add=[];
+  if(!has('bxo')) add.push(mk('bxo','X','#111827',bx?bx.cost:0));
+  if(!has('bline')) add.push(mk('bline','LINE','#06c755',0));
+  const at=bx?d.bases.indexOf(bx):d.bases.length;
+  d.bases.splice.apply(d.bases,[at,bx?1:0].concat(add));
+  if(bx){
+    const ev=[];
+    d.events.forEach(e=>{
+      if(e.baseId!=='bx'){ev.push(e);return}
+      ev.push(Object.assign({},e,{baseId:'bxo'}));
+      ev.push(Object.assign({},e,{id:e.id+'_L',baseId:'bline',cost:null}));
+    });
+    d.events=ev;
+    const two=(list,f)=>list.reduce((o,x)=>o.concat(f(x)),[]);
+    d.bases.forEach(b=>{
+      b.ads=two(b.ads||[],a=>a.baseId==='bx'?[Object.assign({},a,{baseId:'bxo'}),Object.assign({},a,{baseId:'bline'})]:[a]);
+      b.withBases=two(b.withBases||[],x=>x==='bx'?['bxo','bline']:[x]);
+    });
+    // 回数・翌日のルールは X が引き継ぐ（LINE も数えると回数が2倍になるため）
+    d.rules.forEach(r=>{
+      if(r.members) r.members=r.members.map(x=>x==='bx'?'bxo':x);
+      if(r.a==='bx') r.a='bxo'; if(r.b==='bx') r.b='bxo';
+    });
+  }
+  d.settings.xlineSplit=true;
+  return 1;
+}
+
 // 別名を正式名に直す（全角→半角も）
 function canonName(n,d=db){const h=halfW(n),m=(d&&d.settings&&d.settings.pickAlias)||{};return m[h]||h}
 // 別名を正式名にそろえ、同じ機種で期間が重なる登録を1件にまとめる。直した件数を返す
@@ -355,7 +395,8 @@ const shortName=b=>(b&&b.short)||String((b&&b.name)||'?').replace(/[（(].*$/,''
 const offText=o=>o===-1?'前日':o===1?'翌日':'当日';
 
 /* ========= 画面状態 ========= */
-let tab='cal', mode='month', pickMode=localStorage.getItem('ekimona_pickmode')==='1';
+let tab='cal', mode='month', calMode=localStorage.getItem('ekimona_calmode')||(localStorage.getItem('ekimona_pickmode')==='1'?'pick':'ev'), adMed=localStorage.getItem('ekimona_admed')||'';
+const isPickMode=()=>calMode==='pick';
 let cur=(()=>{const t=today().slice(0,7);const ms=db.events.map(e=>e.date.slice(0,7));return ms.includes(t)||!ms.length?t:ms.sort()[0]})();
 let wcur=mondayOf(cur===today().slice(0,7)?today():cur+'-01');
 const $=s=>document.querySelector(s);
@@ -409,22 +450,27 @@ function renderCal(){
   }
   const iss=computeIssues(db.events);
   let h=(needPass?passCardHTML(false):'')+`<div class="seg"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div>`;
-  h+=`<label class="toggle"><input type="checkbox" id="pickMode" ${pickMode?'checked':''}>おススメ機種カレンダーにする<span class="kd S" style="margin-left:6px">S</span>スロット<span class="kd P" style="margin-left:6px">P</span>パチンコ</label>`;
+  h+=`<div class="seg" id="calKind">${[['ev','イベント'],['ad','広告'],['pick','おススメ機種']].map(([k,t])=>`<button data-cm="${k}" class="${calMode===k?'on':''}">${t}</button>`).join('')}</div>`;
+  if(calMode==='pick') h+=`<div class="muted" style="margin:0 2px 8px"><span class="kd S">S</span>スロット<span class="kd P" style="margin-left:6px">P</span>パチンコ</div>`;
   if(WIDE()&&mode==='month'){
     // PC：左に月のカレンダー、右に選んだ週の一覧（日付を押すと右が切り替わる）
     if(!weeksOf(cur).includes(wcur)) wcur=mondayOf(today().startsWith(cur)?today():cur+'-01');
-    const left=pickMode?pickSummaryHTML(cur)+pickMonthHTML(cur):summaryHTML(cur,iss)+monthHTML(cur,iss);
-    const right=`<div class="h2">${md(wcur)}〜${md(addDays(wcur,6))} の週</div>`+(pickMode?pickWeekHTML(wcur):weekHTML(wcur,iss));
+    const left=calMode==='pick'?pickSummaryHTML(cur)+pickMonthHTML(cur):calMode==='ad'?adSummaryHTML(cur)+adMonthHTML(cur):summaryHTML(cur,iss)+monthHTML(cur,iss);
+    const right=`<div class="h2">${md(wcur)}〜${md(addDays(wcur,6))} の週</div>`+(calMode==='pick'?pickWeekHTML(wcur):calMode==='ad'?adWeekHTML(wcur):weekHTML(wcur,iss));
     h+=`<div class="pcwrap"><div>${left}</div><div class="pcside">${right}</div></div>`;
-  }else if(pickMode){
+  }else if(calMode==='pick'){
     h+=pickSummaryHTML(mode==='month'?cur:addDays(wcur,3).slice(0,7));
     h+=mode==='month'?pickMonthHTML(cur):pickWeekHTML(wcur);
+  }else if(calMode==='ad'){
+    h+=adSummaryHTML(mode==='month'?cur:addDays(wcur,3).slice(0,7));
+    h+=mode==='month'?adMonthHTML(cur):adWeekHTML(wcur);
   }else{
     h+=summaryHTML(mode==='month'?cur:addDays(wcur,3).slice(0,7),iss);
     h+=mode==='month'?monthHTML(cur,iss):weekHTML(wcur,iss);
   }
   view.innerHTML=h;wirePassCard();
-  $('#pickMode').onchange=e=>{pickMode=e.target.checked;localStorage.setItem('ekimona_pickmode',pickMode?'1':'');render()};
+  view.querySelectorAll('[data-cm]').forEach(b=>b.onclick=()=>{calMode=b.dataset.cm;localStorage.setItem('ekimona_calmode',calMode);render()});
+  view.querySelectorAll('[data-med]').forEach(b=>b.onclick=()=>{adMed=b.dataset.med;localStorage.setItem('ekimona_admed',adMed);render()});
   view.querySelectorAll('[data-pk]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openPickSheet(db.picks.find(x=>x.id===b.dataset.pk))});
   view.querySelectorAll('[data-addpk]').forEach(b=>b.onclick=()=>openPickSheet({start:b.dataset.addpk}));
   view.querySelectorAll('[data-wkedit]').forEach(b=>b.onclick=()=>openWeekSheet(b.dataset.wkedit));
@@ -455,6 +501,61 @@ function monthHTML(mk,iss){
     }
   }
   return h+'</div><div class="muted" style="margin:8px 2px">日付を押すとその週を開きます。赤い点は違反、黄色は注意、赤い下線は週の上限超えです。</div>';
+}
+/* ========= 広告カレンダー：イベントの広告セットで入った広告を、媒体（X・LINE・WEB・DMM…）ごとに見る ========= */
+function adsIn(a,b){return db.events.filter(e=>e.date>=a&&e.date<=b&&isAd(baseById(e.baseId)))}
+function adPass(e){return !adMed||e.baseId===adMed}
+// 前日・当日・翌日と、どのイベントの広告か
+function adWhen(e){
+  const p=e.parent&&db.events.find(x=>x.id===e.parent);
+  if(!p) return {p:null,t:''};
+  const o=Math.round((parse(e.date)-parse(p.date))/864e5);
+  return {p,t:o===0?'当日':o===-1?'前日':o===1?'翌日':o<0?`${-o}日前`:`${o}日後`};
+}
+function adSubject(e){
+  const w=adWhen(e);
+  if(!w.p) return e.memo||'単独';
+  const pb=baseById(w.p.baseId)||{name:'(削除済み)'};
+  return pb.name.replace(/[（(].*$/,'')+(w.p.memo?`（${w.p.memo}）`:'');
+}
+function adShort(e){const w=adWhen(e);return w.p?shortName(baseById(w.p.baseId)):String(e.memo||'単独').slice(0,4)}
+function adCost(e){return Number(e.cost!=null?e.cost:((baseById(e.baseId)||{}).cost||0))}
+const adSort=(a,b)=>db.bases.findIndex(x=>x.id===a.baseId)-db.bases.findIndex(x=>x.id===b.baseId)||adSubject(a).localeCompare(adSubject(b));
+function adSummaryHTML(mk){
+  const all=adsIn(mk+'-01',monthDays(mk).at(-1));
+  // X と LINE は件数0でも出す（媒体ごとに見る入口）
+  const meds=db.bases.filter(b=>isAd(b)&&(['bxo','bline'].includes(b.id)||b.id===adMed||all.some(e=>e.baseId===b.id)));
+  const cost=all.reduce((s,e)=>s+adCost(e),0), bud=db.settings.budget[mk];
+  const chip=(id,t,n,c)=>`<button class="mchip ${adMed===id?'on':''}" data-med="${id}" ${c?`style="--mc:${c}"`:''}>${esc(t)} <b>${n}</b></button>`;
+  return `<div class="card"><div class="mchips">${chip('','全部',all.length)}${meds.map(b=>chip(b.id,b.name,all.filter(e=>e.baseId===b.id).length,b.color)).join('')}</div>
+  <div class="muted" style="margin-top:6px">${Number(mk.slice(5))}月の広告費 <b style="color:${bud!=null&&cost>bud?'var(--red)':'inherit'}">${yen(cost)}</b>${bud!=null?` / 予算 ${yen(bud)}`:''}・イベントを入れると、そのイベントの広告セット（前日・当日など）がここに入ります</div></div>`;
+}
+function adMonthHTML(mk){
+  let h='<div class="grid">'+['月','火','水','木','金','土','日'].map((w,i)=>`<div class="gh ${i===5?'sat':i===6?'sun':''}">${w}</div>`).join('');
+  const t=today(), wide=WIDE(), lim=wide?6:3;
+  for(const w of weeksOf(mk)) for(let i=0;i<7;i++){
+    const d=addDays(w,i),dt=parse(d),wd=dt.getDay(),hn=holiday(d);
+    const ads=adsIn(d,d).filter(adPass).sort(adSort);
+    const tags=ads.slice(0,lim).map(e=>{const b=baseById(e.baseId),w=adWhen(e);
+      return `<span class="tg" style="background:${b.color}">${esc(wide?`${b.name} ${w.t?w.t+' ':''}${adSubject(e)}`:`${shortName(b)}${w.t?w.t[0]:''}·${adShort(e)}`)}</span>`}).join('');
+    h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${d===t?'today':''} ${wide&&mondayOf(d)===wcur?'selw':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}${wide&&hn?` <span style="font-weight:400;font-size:11px">${esc(hn)}</span>`:''}</span></div>${tags}${ads.length>lim?`<div class="more">+${ads.length-lim}</div>`:''}</button>`;
+  }
+  return h+'</div><div class="muted" style="margin:8px 2px">「前」は前日、「当」は当日の告知です。日付を押すとその週を開きます。</div>';
+}
+function adWeekHTML(w){
+  let h='<div class="card">';
+  for(let i=0;i<7;i++){
+    const d=addDays(w,i),dt=parse(d),wd=dt.getDay(),hn=holiday(d);
+    const ads=adsIn(d,d).filter(adPass).sort(adSort);
+    h+=`<div class="day ${wd===0||hn?'sun':wd===6?'sat':''}" id="d${d}"><div class="dlab"><div class="n">${dt.getDate()}</div><div class="w">${WD[wd]}</div>${hn?`<div class="h">${esc(hn)}</div>`:''}</div><div class="evs">`;
+    for(const e of ads){
+      const b=baseById(e.baseId),ww=adWhen(e);
+      h+=`<button class="adr" data-ev="${ww.p?ww.p.id:e.id}"><span class="med" style="background:${b.color}">${esc(b.name)}</span><span>${ww.t?`<b>${ww.t}</b> `:''}${esc(adSubject(e))}${ww.p&&e.memo?` <span class="muted">${esc(e.memo)}</span>`:''}</span></button>`;
+    }
+    if(!ads.length) h+='<div class="empty">―</div>';
+    h+=`</div><button class="add" data-add="${d}" aria-label="${md(d)}に追加">＋</button></div>`;
+  }
+  return h+'</div>';
 }
 function adLine(e){
   const ch=childrenOf(e.id);
@@ -1255,7 +1356,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-20 j';
+const APP_VER='2026-12-20 k';
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
   <button class="inst" id="instBtn"><span style="font-size:20px">📲</span><b>${isStandalone()?'追加済み・入れ直しの手順':'ホーム画面に追加'}</b></button>
@@ -1280,7 +1381,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.
 $('#prev').onclick=()=>{if(tab==='pick'||mode==='month')cur=shiftMonth(cur,-1);else{wcur=addDays(wcur,-7);cur=addDays(wcur,3).slice(0,7)}render()};
 $('#next').onclick=()=>{if(tab==='pick'||mode==='month')cur=shiftMonth(cur,1);else{wcur=addDays(wcur,7);cur=addDays(wcur,3).slice(0,7)}render()};
 $('#fab').onclick=()=>{
-  if(tab==='pick'||(tab==='cal'&&pickMode)){openPickSheet({});return}
+  if(tab==='pick'||(tab==='cal'&&calMode==='pick')){openPickSheet({});return}
   if(tab==='cal'){const t=today();const d=mode==='week'?(t>=wcur&&t<=addDays(wcur,6)?t:wcur):(t.startsWith(cur)?t:cur+'-01');openEventSheet({date:d})}
   else if(tab==='base') openSheet(`<h3>追加</h3><button class="btn" id="nE">イベントを追加</button><button class="btn gray" id="nA">広告の種類を追加</button><button class="btn gray" id="nC">閉じる</button>`,()=>{$('#nE').onclick=()=>openBaseSheet();$('#nA').onclick=()=>openBaseSheet(null,true);$('#nC').onclick=closeSheet});
   else openRuleSheet();
