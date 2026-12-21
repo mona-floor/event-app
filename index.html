@@ -395,7 +395,7 @@ function ruleText(r){
   return `${names}${r.members.length>1?'を合わせて':'は'}${r.unit==='week'?'週（月曜起算）':'月'}${rangeWords(r)}${r.runAsOne?'（連続した日は1回）':''}`;
 }
 const shortName=b=>(b&&b.short)||String((b&&b.name)||'?').replace(/[（(].*$/,'').slice(0,4);
-const offText=o=>o===-1?'前日':o===1?'翌日':'当日';
+const offText=o=>o===-1?'明日':o===1?'翌日':'当日';   // 前の日に出す広告は「明日」の告知（2026-12-21 コクボさん）
 
 /* ========= 画面状態 ========= */
 let tab='cal', mode='month', calMode=localStorage.getItem('ekimona_calmode')||(localStorage.getItem('ekimona_pickmode')==='1'?'pick':'ev'), adMed=localStorage.getItem('ekimona_admed')||'';
@@ -513,7 +513,7 @@ function adWhen(e){
   const p=e.parent&&db.events.find(x=>x.id===e.parent);
   if(!p) return {p:null,t:''};
   const o=Math.round((parse(e.date)-parse(p.date))/864e5);
-  return {p,t:o===0?'当日':o===-1?'前日':o===1?'翌日':o<0?`${-o}日前`:`${o}日後`};
+  return {p,t:o===0?'当日':o===-1?'明日':o===1?'翌日':o<0?`${-o}日前`:`${o}日後`};
 }
 function adSubject(e){
   const w=adWhen(e);
@@ -543,7 +543,7 @@ function adMonthHTML(mk){
       return `<span class="tg" style="background:${b.color}">${esc(wide?`${b.name} ${w.t?w.t+' ':''}${adSubject(e)}`:`${shortName(b)}${w.t?w.t[0]:''}·${adShort(e)}`)}</span>`}).join('');
     h+=`<button class="cell ${d.startsWith(mk)?'':'out'} ${d===t?'today':''} ${wide&&mondayOf(d)===wcur?'selw':''}" data-day="${d}" aria-label="${md(d)}"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}"><span>${dt.getDate()}${wide&&hn?` <span style="font-weight:400;font-size:11px">${esc(hn)}</span>`:''}</span></div>${tags}${ads.length>lim?`<div class="more">+${ads.length-lim}</div>`:''}</button>`;
   }
-  return h+'</div><div class="muted" style="margin:8px 2px">「前」は前日、「当」は当日の告知です。日付を押すとその週を開きます。</div>';
+  return h+'</div><div class="muted" style="margin:8px 2px">「明」は前の日に出す明日の告知、「当」は当日の告知です。日付を押すとその週を開きます。</div>';
 }
 function adWeekHTML(w){
   let h='<div class="card">';
@@ -661,7 +661,7 @@ function applyAdSet(d, b, from, oldAds) {
 function adLine(e){
   const ch=childrenOf(e.id);
   if(!ch.length) return '';
-  return `<div class="ad">📣 ${ch.map(c=>{const b=baseById(c.baseId);const off=c.date<e.date?'前日 ':c.date>e.date?'翌日 ':'';return esc(off+shortName(b)+(c.memo?`（${c.memo}）`:''))}).join('・')}</div>`;
+  return `<div class="ad">📣 ${ch.map(c=>{const b=baseById(c.baseId);const off=c.date<e.date?'明日 ':c.date>e.date?'翌日 ':'';return esc(off+shortName(b)+(c.memo?`（${c.memo}）`:''))}).join('・')}</div>`;
 }
 function weekHTML(w,iss){
   const wEv=db.events.filter(e=>e.date>=w&&e.date<=addDays(w,6));
@@ -1473,7 +1473,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-21 b';
+const APP_VER='2026-12-21 c';
 const GAS_WANT='2026-12-20 p';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
