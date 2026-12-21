@@ -144,6 +144,23 @@ details summary{font-size:12px;color:var(--sub);padding:8px 0;cursor:pointer}
 .adr{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid #e5e7eb;background:#fff;border-radius:10px;padding:6px 8px;margin-bottom:4px;font-size:14px}
 .adr .med{color:#fff;font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 7px;white-space:nowrap}
 .toggle{display:flex;align-items:center;gap:8px;font-size:14px;margin:0 2px 8px}.toggle input{width:20px;height:20px}
+#printArea{display:none}
+@media print{
+  @page{size:A4 landscape;margin:7mm}
+  body>*:not(#printArea){display:none!important}
+  body{background:#fff}
+  #printArea{display:block;color:#111;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .pp{page-break-after:always;break-after:page}
+  .pp:last-child{page-break-after:auto;break-after:auto}
+}
+.pp h1{font-size:16px;margin:0 0 4px}.pp .sub{font-size:10px;color:#555;margin-bottom:4px}
+.pgrid{width:100%;border-collapse:collapse;table-layout:fixed}
+.pgrid th{font-size:10px;border:1px solid #999;padding:2px;background:#f3f4f6}
+.pgrid td{border:1px solid #999;vertical-align:top;padding:2px 3px;height:30mm;font-size:8.5px;line-height:1.3;overflow:hidden}
+.pgrid td.out{color:#999;background:#fafafa}.pgrid .dn{font-weight:700;font-size:10px}.pgrid .dn.sun{color:#c00}.pgrid .dn.sat{color:#06c}.pgrid .hn{font-weight:400;font-size:8px;color:#c00}
+.pit{display:block;border-left:3px solid #999;padding-left:2px;margin-top:1px;word-break:break-all}
+.pwk{width:100%;border-collapse:collapse}.pwk td{border:1px solid #999;vertical-align:top;padding:4px 6px;font-size:10.5px;line-height:1.45}.pwk td.d{width:22mm;font-weight:700;font-size:12px}
+.pwk .sub2{color:#555;font-size:9.5px;margin-left:6px}
 .imgwrap img{width:100%;border:1px solid var(--line);border-radius:10px}
 </style>
 </head>
@@ -455,7 +472,7 @@ function renderCal(){
     return;
   }
   const iss=computeIssues(db.events);
-  let h=(needPass?passCardHTML(false):'')+`<div class="seg"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div>`;
+  let h=(needPass?passCardHTML(false):'')+`<div class="row" style="gap:8px;align-items:stretch"><div class="seg grow" style="margin-bottom:8px"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div><button class="sbtn" id="prBtn" style="margin-bottom:8px">🖨 印刷</button></div>`;
   h+=`<div class="seg" id="calKind">${[['ev','イベント'],['ad','広告'],['pick','おススメ機種']].map(([k,t])=>`<button data-cm="${k}" class="${calMode===k?'on':''}">${t}</button>`).join('')}</div>`;
   if(calMode==='pick') h+=`<div class="muted" style="margin:0 2px 8px"><span class="kd S">S</span>スロット<span class="kd P" style="margin-left:6px">P</span>パチンコ</div>`;
   if(WIDE()&&mode==='month'){
@@ -495,6 +512,7 @@ function renderCal(){
   view.querySelectorAll('[data-ev]').forEach(b=>b.onclick=()=>openEventSheet(db.events.find(e=>e.id===b.dataset.ev)));
   view.querySelectorAll('[data-img]').forEach(b=>b.onclick=()=>openImage(b.dataset.img));
   if($('#menu'))$('#menu').onclick=openMenu;
+  if($('#prBtn'))$('#prBtn').onclick=openPrintSheet;
 }
 function monthHTML(mk,iss){
   let h='<div class="grid">'+['月','火','水','木','金','土','日'].map((w,i)=>`<div class="gh ${i===5?'sat':i===6?'sun':''}">${w}</div>`).join('');
@@ -711,6 +729,67 @@ function openPickIssues(mk){
     $('#isC').onclick=closeSheet;
     $('#sheet').querySelectorAll('[data-ipk]').forEach(x=>x.onclick=()=>openPickSheet(db.picks.find(p=>p.id===x.dataset.ipk)));
   });
+}
+/* ========= 印刷（アウトプット）：月のカレンダー（イベント・広告・おススメ機種）と週のスケジュール ========= */
+function printItemsOn(kind,d){
+  if(kind==='ev') return mainEventsOn(d).map(e=>{const b=baseById(e.baseId)||{name:'?',color:'#999'};return {c:b.color,t:b.name+(e.memo?`（${e.memo}）`:''),sub:childrenOf(e.id).map(c=>{const w=adWhen(c);return (w.t==='当日'?'':w.t+' ')+(baseById(c.baseId)||{}).name+(c.memo?`（${c.memo}）`:'')}).join('・')}});
+  if(kind==='ad') return adsIn(d,d).sort(adSort).map(e=>{const b=baseById(e.baseId),w=adWhen(e);return {c:b.color,t:`${b.name} ${w.t?w.t+' ':''}${adSubject(e)}`+(w.p&&e.memo?`「${e.memo}」`:'')}});
+  return picksOn(d).map(p=>({c:p.kind==='S'?'#2563eb':'#e11d48',t:`${p.kind} ${p.name}`+(isNewOn(p,d)?' 新':'')+(isEndOn(p,d)?' 終':''),sub:`${dayNo(p,d)}日目`}));
+}
+const PK={ev:'イベント',ad:'広告',pick:'おススメ機種'};
+function printMonthHTML(kind,mk){
+  const [y,m]=mk.split('-').map(Number);
+  let h=`<div class="pp"><h1>駅モナ ${y}年${m}月 ${PK[kind]}カレンダー</h1><div class="sub">印刷 ${md(today())}</div><table class="pgrid"><tr>${['月','火','水','木','金','土','日'].map(w=>`<th>${w}</th>`).join('')}</tr>`;
+  const ws=weeksOf(mk),rh=Math.floor(168/ws.length);   // A4横に収まる高さ（5週=33mm・6週=28mm）
+  for(const w of ws){
+    h+='<tr>';
+    for(let i=0;i<7;i++){
+      const d=addDays(w,i),dt=parse(d),wd=dt.getDay(),hn=holiday(d);
+      h+=`<td class="${d.startsWith(mk)?'':'out'}" style="height:${rh}mm"><div class="dn ${wd===0||hn?'sun':wd===6?'sat':''}">${dt.getDate()}${hn?` <span class="hn">${esc(hn)}</span>`:''}</div>${printItemsOn(kind,d).map(x=>`<span class="pit" style="border-left-color:${x.c}">${esc(x.t)}</span>`).join('')}</td>`;
+    }
+    h+='</tr>';
+  }
+  if(kind==='ev'){const wk=weeksOf(mk).flatMap(w=>weeklyOf(w).map(e=>`${md(w)}〜 ${(baseById(e.baseId)||{}).name}${e.memo?`：${e.memo}`:''}`));if(wk.length)h+=`</table><div class="sub" style="margin-top:4px">${wk.map(esc).join('　')}</div></div>`;else h+='</table></div>'}
+  else h+='</table></div>';
+  return h;
+}
+function printWeekHTML(kinds,w){
+  let h=`<div class="pp"><h1>駅モナ 週間スケジュール ${md(w)}〜${md(addDays(w,6))}</h1><div class="sub">${kinds.map(k=>PK[k]).join('・')}　印刷 ${md(today())}</div><table class="pwk"><tr><th style="border:1px solid #999;font-size:10px;background:#f3f4f6"></th>${kinds.map(k=>`<th style="border:1px solid #999;font-size:10px;background:#f3f4f6">${PK[k]}</th>`).join('')}</tr>`;
+  for(let i=0;i<7;i++){
+    const d=addDays(w,i),dt=parse(d),wd=dt.getDay(),hn=holiday(d);
+    h+=`<tr><td class="d" style="color:${wd===0||hn?'#c00':wd===6?'#06c':'#111'}">${dt.getMonth()+1}/${dt.getDate()}（${WD[wd]}）${hn?`<div style="font-size:9px;font-weight:400">${esc(hn)}</div>`:''}</td>`;
+    for(const k of kinds){
+      const it=printItemsOn(k,d);
+      h+=`<td>${it.length?it.map(x=>`<div><span class="pit" style="border-left-color:${x.c};display:inline">${esc(x.t)}</span>${x.sub?`<span class="sub2">${esc(x.sub)}</span>`:''}</div>`).join(''):'<span style="color:#aaa">―</span>'}</td>`;
+    }
+    h+='</tr>';
+  }
+  const wk=weeklyOf(w);
+  return h+'</table>'+(wk.length?`<div class="sub" style="margin-top:4px">${wk.map(e=>esc((baseById(e.baseId)||{}).name+(e.memo?`：${e.memo}`:''))).join('　')}</div>`:'')+'</div>';
+}
+function openPrintSheet(){
+  const st={range:mode==='week'?'week':'month',kinds:new Set([calMode])};
+  const draw=()=>{
+    $('#sheet').innerHTML=`<h3>印刷</h3><div class="muted">ボタンや注意の表示は出さずに、紙（A4）に合わせて印刷します。PDFに保存もできます。</div>
+      <label class="f">期間</label><div class="seg"><button type="button" data-pr="month" class="${st.range==='month'?'on':''}">${Number(cur.slice(5))}月（月のカレンダー）</button><button type="button" data-pr="week" class="${st.range==='week'?'on':''}">${md(wcur)}〜の週</button></div>
+      <label class="f">内容（選んだものを1枚ずつ。週は横に並べます）</label>
+      ${['ev','ad','pick'].map(k=>`<label class="chk"><input type="checkbox" data-pk2="${k}" ${st.kinds.has(k)?'checked':''}><span class="grow">${PK[k]}</span></label>`).join('')}
+      <button class="btn" id="prGo">印刷する</button><button class="btn gray" id="prC">閉じる</button>`;
+    $('#sheet').querySelectorAll('[data-pr]').forEach(x=>x.onclick=()=>{st.range=x.dataset.pr;draw()});
+    $('#sheet').querySelectorAll('[data-pk2]').forEach(c=>c.onchange=()=>{c.checked?st.kinds.add(c.dataset.pk2):st.kinds.delete(c.dataset.pk2);if(!st.kinds.size){st.kinds.add(c.dataset.pk2);c.checked=true}});
+    $('#prC').onclick=closeSheet;
+    $('#prGo').onclick=()=>{const ks=['ev','ad','pick'].filter(k=>st.kinds.has(k));closeSheet();doPrint(st.range==='month'?ks.map(k=>printMonthHTML(k,cur)).join(''):printWeekHTML(ks,wcur),st.range)};
+  };
+  openSheet('',draw);
+}
+function doPrint(html,range){
+  let el=document.getElementById('printArea');
+  if(!el){el=document.createElement('div');el.id='printArea';document.body.appendChild(el)}
+  el.innerHTML=html;
+  // 週は縦向き
+  let pg=document.getElementById('printPage');if(!pg){pg=document.createElement('style');pg.id='printPage';document.head.appendChild(pg)}
+  pg.textContent=range==='week'?'@media print{@page{size:A4 portrait;margin:8mm}}':'';
+  setTimeout(()=>window.print(),50);
 }
 function adLine(e){
   const ch=childrenOf(e.id);
@@ -1586,7 +1665,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-21 f';
+const APP_VER='2026-12-21 g';
 const GAS_WANT='2026-12-20 p';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
