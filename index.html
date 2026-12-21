@@ -890,7 +890,7 @@ function openBaseSheet(b,asAd){
     $('#bkind').querySelectorAll('button').forEach(x=>x.onclick=()=>{kind=x.dataset.k;if(kind==='ad')$('#bc').value='告知・広告';showKind()});
     showKind();
     const drawAds=()=>{
-      $('#bads').innerHTML=ads.map((a,i)=>`<div class="adrow"><span class="small" style="width:30%">${esc((baseById(a.baseId)||{name:'?'}).name)}</span><input type="text" data-am="${i}" value="${esc(a.memo||'')}" placeholder="内容" style="flex:1"><select data-ao="${i}"><option value="-1" ${a.offset===-1?'selected':''}>前日</option><option value="0" ${a.offset===0?'selected':''}>当日</option><option value="1" ${a.offset===1?'selected':''}>翌日</option></select><button type="button" class="x" data-ax="${i}" aria-label="外す">✕</button></div>`).join('')||'<div class="muted">なし</div>';
+      $('#bads').innerHTML=ads.map((a,i)=>`<div class="adrow"><span class="small" style="width:30%">${esc((baseById(a.baseId)||{name:'?'}).name)}</span><input type="text" data-am="${i}" value="${esc(a.memo||'')}" placeholder="内容" style="flex:1"><select data-ao="${i}"><option value="-1" ${a.offset===-1?'selected':''}>明日（前の日）</option><option value="0" ${a.offset===0?'selected':''}>当日</option><option value="1" ${a.offset===1?'selected':''}>翌日</option></select><button type="button" class="x" data-ax="${i}" aria-label="外す">✕</button></div>`).join('')||'<div class="muted">なし</div>';
       $('#bads').querySelectorAll('[data-am]').forEach(x=>x.oninput=()=>ads[x.dataset.am].memo=x.value);
       $('#bads').querySelectorAll('[data-ao]').forEach(x=>x.onchange=()=>ads[x.dataset.ao].offset=Number(x.value));
       $('#bads').querySelectorAll('[data-ax]').forEach(x=>x.onclick=()=>{ads.splice(Number(x.dataset.ax),1);drawAds()});
