@@ -38,6 +38,8 @@ main{padding:10px 10px 96px;max-width:760px;margin:0 auto}
 .bdg.red{background:var(--redbg);color:var(--red);font-weight:700}
 .bdg.yel{background:var(--yelbg);color:var(--yel)}
 .bdg.ok{background:var(--okbg);color:var(--ok)}
+.isr{border-top:1px solid var(--line);padding:9px 0}.isr b.red{color:var(--red)}.isr b.yel{color:var(--yel)}
+button.bdg{border:0;cursor:pointer}
 .sbtn{border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:5px 10px;font-size:13px}
 .iconbtn{border:0;background:#f3f4f6;border-radius:8px;width:34px;height:30px;font-size:16px}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;background:var(--line);border-radius:12px;overflow:hidden}
@@ -431,12 +433,12 @@ function summaryHTML(mk,iss){
   for(const r of db.rules.filter(r=>r.on&&r.type==='count'&&r.unit==='month')){
     const n=countOf(r,inMonth.filter(e=>r.members.includes(e.baseId)));
     const cls=(r.max!=null&&n>r.max)?'red':(r.min!=null&&n<r.min)?'yel':'ok';
-    b+=`<span class="bdg ${cls}">${esc(r.name)} ${n}/${rangeText(r)}</span>`;
+    b+=cls==='ok'?`<span class="bdg ${cls}">${esc(r.name)} ${n}/${rangeText(r)}</span>`:`<button class="bdg ${cls}" data-isl="${mk}||${esc(r.name)}">${esc(r.name)} ${n}/${rangeText(r)}</button>`;
   }
   const nRed=inMonth.filter(e=>lvOf(iss.ev[e.id])==='red').length, nYel=inMonth.filter(e=>lvOf(iss.ev[e.id])==='yel').length;
   const cost=inMonth.reduce((s,e)=>s+Number(e.cost!=null?e.cost:((baseById(e.baseId)||{}).cost||0)),0);
   const bud=db.settings.budget[mk];
-  return `<div class="card"><div class="row"><div class="grow badges">${b}${nRed?`<span class="bdg red">違反 ${nRed}</span>`:''}${nYel?`<span class="bdg yel">注意 ${nYel}</span>`:''}${!nRed&&!nYel?'<span class="bdg ok">違反なし</span>':''}</div><button class="iconbtn" id="menu" aria-label="メニュー">⋯</button></div>
+  return `<div class="card"><div class="row"><div class="grow badges">${b}${nRed?`<button class="bdg red" data-isl="${mk}|red">違反 ${nRed} ›</button>`:''}${nYel?`<button class="bdg yel" data-isl="${mk}|yel">注意 ${nYel} ›</button>`:''}${!nRed&&!nYel?'<span class="bdg ok">違反なし</span>':''}</div><button class="iconbtn" id="menu" aria-label="メニュー">⋯</button></div>
   <div class="muted" style="margin-top:6px">${Number(mk.slice(5))}月の広告費 <b style="color:${bud!=null&&cost>bud?'var(--red)':'inherit'}">${yen(cost)}</b>${bud!=null?` / 予算 ${yen(bud)}`:''}</div></div>`;
 }
 const WIDE=()=>window.innerWidth>=1100;
@@ -472,6 +474,9 @@ function renderCal(){
     h+=mode==='month'?monthHTML(cur,iss):weekHTML(wcur,iss);
   }
   view.innerHTML=h;wirePassCard();
+  view.querySelectorAll('[data-isl]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const [mk,lv,rule]=b.dataset.isl.split('|');openIssueList(mk+'-01',monthDays(mk).at(-1),lv,rule,`${Number(mk.slice(5))}月の${rule?rule:lv==='yel'?'注意':'違反'}`)});
+  view.querySelectorAll('[data-isw]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const w=b.dataset.isw;openIssueList(w,addDays(w,6),'','',`${md(w)}〜${md(addDays(w,6))} の違反・注意`)});
+  view.querySelectorAll('[data-pisl]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openPickIssues(b.dataset.pisl)});
   view.querySelectorAll('[data-cm]').forEach(b=>b.onclick=()=>{calMode=b.dataset.cm;localStorage.setItem('ekimona_calmode',calMode);render()});
   view.querySelectorAll('[data-med]').forEach(b=>b.onclick=()=>{adMed=b.dataset.med;localStorage.setItem('ekimona_admed',adMed);render()});
   view.querySelectorAll('[data-pk]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openPickSheet(db.picks.find(x=>x.id===b.dataset.pk))});
@@ -658,6 +663,53 @@ function applyAdSet(d, b, from, oldAds) {
   if (drop.size) d.events = d.events.filter(x => !drop.has(x.id));
   return n;
 }
+/* ========= 違反・注意の中身（バッジを押すと一覧） ========= */
+function issueRows(a,b,iss,rule){
+  const rows=[];
+  for(const e of db.events.filter(e=>e.date>=a&&e.date<=b).sort((x,y)=>x.date.localeCompare(y.date))){
+    const l=iss.ev[e.id]; if(!l||!l.length) continue;
+    const bb=baseById(e.baseId)||{name:'(削除済み)'};
+    const seen=new Set();
+    for(const x of l){
+      if(seen.has(x.lv+x.msg)) continue; seen.add(x.lv+x.msg);
+      if(rule&&!x.msg.startsWith(rule)) continue;
+      rows.push({lv:x.lv,date:e.date,ev:e.parent||e.id,name:(e.parent?'広告 ':'')+bb.name+(e.memo?`（${e.memo}）`:''),msg:x.msg});
+    }
+  }
+  // 月・週の回数（イベントに付かない分：足りない回数など）
+  return rows;
+}
+function openIssueList(a,b,lv,rule,title){
+  const iss=computeIssues(db.events);
+  let rows=issueRows(a,b,iss,rule).filter(r=>!lv||r.lv===lv);
+  // 回数の下限（足りない）はイベントが無いので、ルール名だけ出す
+  const lack=[];
+  if(rule||!lv||lv==='yel'){
+    const inR=db.events.filter(e=>e.date>=a&&e.date<=b);
+    for(const r of db.rules.filter(r=>r.on&&r.type==='count'&&r.min!=null&&(!rule||r.name===rule))){
+      if(r.unit==='month'&&a.slice(0,7)===b.slice(0,7)){const n=countOf(r,inR.filter(e=>r.members.includes(e.baseId)));if(n<r.min)lack.push(`${r.name}は月${rangeText(r)}（いま${n}回）`)}
+      if(r.unit==='week'&&daysBetween(a,b)===7){const n=countOf(r,inR.filter(e=>r.members.includes(e.baseId)));if(n<r.min)lack.push(`${r.name}は週${rangeText(r)}（いま${n}回）`)}
+    }
+  }
+  const nR=rows.filter(r=>r.lv==='red').length,nY=rows.filter(r=>r.lv==='yel').length;
+  openSheet(`<h3>${esc(title)}</h3><div class="muted" style="margin-bottom:6px">${nR?`違反 ${nR}件`:''}${nR&&nY?'・':''}${nY?`注意 ${nY}件`:''}${!nR&&!nY&&!lack.length?'ありません':''}</div>`
+    +lack.map(t=>`<div class="isr"><b class="yel">回数</b> ${esc(t)}</div>`).join('')
+    +rows.map(r=>`<div class="isr"><div><b class="${r.lv}">${r.lv==='red'?'違反':'注意'}</b> <b>${md(r.date)}</b> ${esc(r.name)}</div><div class="muted" style="margin:2px 0 6px">${esc(r.msg)}</div><div class="row" style="gap:6px"><button class="sbtn" data-iev="${r.ev}">この予定を開く</button><button class="sbtn" data-iwk="${r.date}">この週を見る</button></div></div>`).join('')
+    +'<button class="btn gray" id="isC" style="margin-top:10px">閉じる</button>',()=>{
+    $('#isC').onclick=closeSheet;
+    $('#sheet').querySelectorAll('[data-iev]').forEach(x=>x.onclick=()=>{const e=db.events.find(y=>y.id===x.dataset.iev);if(e)openEventSheet(e)});
+    $('#sheet').querySelectorAll('[data-iwk]').forEach(x=>x.onclick=()=>{const d=x.dataset.iwk;closeSheet();tab='cal';calMode='ev';localStorage.setItem('ekimona_calmode','ev');wcur=mondayOf(d);cur=d.slice(0,7);if(!WIDE())mode='week';render();const el=document.getElementById('d'+d);el&&el.scrollIntoView&&el.scrollIntoView({block:'nearest'})});
+  });
+}
+function openPickIssues(mk){
+  const a=mk+'-01',b=monthDays(mk).at(-1);
+  const list=picksIn(a,b).map(p=>({p,l:pickIssues(p)})).filter(x=>x.l.length).sort((x,y)=>x.p.start.localeCompare(y.p.start));
+  openSheet(`<h3>${Number(mk.slice(5))}月のおススメ機種の違反・注意</h3>`+(list.length?list.map(x=>`<div class="isr">${x.l.map(i=>`<div><b class="${i.lv}">${i.lv==='red'?'違反':'注意'}</b> <span class="kd ${x.p.kind}">${x.p.kind}</span><b>${esc(x.p.name)}</b> ${md(x.p.start)}〜${md(x.p.end)}</div><div class="muted" style="margin:2px 0 6px">${esc(i.msg)}</div>`).join('')}<button class="sbtn" data-ipk="${x.p.id}">開いて直す</button></div>`).join(''):'<div class="muted">ありません</div>')
+    +'<button class="btn gray" id="isC" style="margin-top:10px">閉じる</button>',()=>{
+    $('#isC').onclick=closeSheet;
+    $('#sheet').querySelectorAll('[data-ipk]').forEach(x=>x.onclick=()=>openPickSheet(db.picks.find(p=>p.id===x.dataset.ipk)));
+  });
+}
 function adLine(e){
   const ch=childrenOf(e.id);
   if(!ch.length) return '';
@@ -669,7 +721,7 @@ function weekHTML(w,iss){
   for(const r of db.rules.filter(r=>r.on&&r.type==='count'&&r.unit==='week')){
     const n=countOf(r,wEv.filter(e=>r.members.includes(e.baseId)));
     const cls=(r.max!=null&&n>r.max)?'red':(r.min!=null&&n<r.min)?'yel':'';
-    b+=`<span class="bdg ${cls}">${esc(r.name)} ${n}/${rangeText(r)}</span>`;
+    b+=cls?`<button class="bdg ${cls}" data-isw="${w}">${esc(r.name)} ${n}/${rangeText(r)} ›</button>`:`<span class="bdg ${cls}">${esc(r.name)} ${n}/${rangeText(r)}</span>`;
   }
   const wk=weeklyOf(w);
   let h=`<div class="card"><div class="wk"><div class="badges">${b}</div><button class="sbtn" data-img="${w}">画像</button></div>`;
@@ -1208,7 +1260,7 @@ function lineupChanged(d){const a=picksOn(d).map(p=>p.kind+p.name).sort().join('
 function pickSummaryHTML(mk){
   const a=mk+'-01',b=monthDays(mk).at(-1);
   const ps=picksIn(a,b);const bad=ps.filter(p=>pickIssues(p).some(x=>x.lv==='red')).length;
-  return `<div class="card"><div class="row"><div class="grow badges"><span class="bdg">S ${ps.filter(p=>p.kind==='S').length}機種</span><span class="bdg">P ${ps.filter(p=>p.kind==='P').length}機種</span>${bad?`<span class="bdg red">ルール違反 ${bad}</span>`:'<span class="bdg ok">違反なし</span>'}</div><button class="iconbtn" id="menu" aria-label="メニュー">⋯</button></div></div>`;
+  return `<div class="card"><div class="row"><div class="grow badges"><span class="bdg">S ${ps.filter(p=>p.kind==='S').length}機種</span><span class="bdg">P ${ps.filter(p=>p.kind==='P').length}機種</span>${bad?`<button class="bdg red" data-pisl="${mk}">ルール違反 ${bad} ›</button>`:'<span class="bdg ok">違反なし</span>'}${ps.some(p=>pickIssues(p).some(x=>x.lv==='yel'))?`<button class="bdg yel" data-pisl="${mk}">注意 ${ps.filter(p=>pickIssues(p).some(x=>x.lv==='yel')).length} ›</button>`:''}</div><button class="iconbtn" id="menu" aria-label="メニュー">⋯</button></div></div>`;
 }
 function pickMonthHTML(mk){
   let h='<div class="grid">'+['月','火','水','木','金','土','日'].map((w,i)=>`<div class="gh ${i===5?'sat':i===6?'sun':''}">${w}</div>`).join('');
@@ -1473,7 +1525,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-21 c';
+const APP_VER='2026-12-21 d';
 const GAS_WANT='2026-12-20 p';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
