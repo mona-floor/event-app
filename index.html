@@ -482,6 +482,7 @@ function renderCal(){
   view.querySelectorAll('[data-pk]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();openPickSheet(db.picks.find(x=>x.id===b.dataset.pk))});
   view.querySelectorAll('[data-addpk]').forEach(b=>b.onclick=()=>openPickSheet({start:b.dataset.addpk}));
   view.querySelectorAll('[data-wkedit]').forEach(b=>b.onclick=()=>openWeekSheet(b.dataset.wkedit));
+  view.querySelectorAll('[data-bulk]').forEach(b=>b.onclick=()=>openBulkPickSheet(b.dataset.bulk));
   view.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
     if(b.dataset.mode===mode) return;
     mode=b.dataset.mode;
@@ -1285,7 +1286,7 @@ function pickRow(p,w){
 }
 function pickWeekHTML(w){
   const ps=picksIn(w,addDays(w,6));
-  let h=`<div class="card"><div class="wk"><b>この週のおススメ機種</b><span><button class="sbtn" data-wkedit="${w}">まとめて編集</button> <button class="sbtn" data-addpk="${w}">＋ 追加</button></span></div>`;
+  let h=`<div class="card"><div class="wk"><b>この週のおススメ機種</b><span><button class="sbtn" data-wkedit="${w}">まとめて編集</button> <button class="sbtn" data-bulk="${w}">期間指定</button> <button class="sbtn" data-addpk="${w}">＋ 追加</button></span></div>`;
   h+=ps.length?ps.map(p=>pickRow(p,w)).join(''):'<div class="empty">まだありません</div>';
   h+='</div><div class="card">';
   for(let i=0;i<7;i++){
@@ -1318,6 +1319,63 @@ function cutWeek(w,kind,n){
     else p.start=addDays(e,1);
   }
   return note;
+}
+// a〜b の間だけ機種 n を外す（前後は残す）
+function cutRange(kind,n,a,b){
+  let note='';
+  for(const p of db.picks.filter(p=>p.kind===kind&&p.name===n&&p.start<=b&&p.end>=a)){
+    if(p.note&&!note)note=p.note;
+    if(p.start>=a&&p.end<=b) db.picks=db.picks.filter(x=>x!==p);
+    else if(p.start<a&&p.end>b){db.picks.push({...p,id:uid(),start:addDays(b,1),span:'custom'});p.end=addDays(a,-1);p.span='custom'}
+    else if(p.start<a){p.end=addDays(a,-1);p.span='custom'}
+    else {p.start=addDays(b,1);p.span='custom'}
+  }
+  for(const p of db.picks)if(p.kind===kind&&p.name===n&&p.span==='custom'&&mondayOf(p.start)===p.start&&addDays(mondayOf(p.end),6)===p.end)p.span='week';
+  return note;
+}
+// 機種を1つ〜全部選んで、期間（何日から何日まで）をまとめて指定する
+function openBulkPickSheet(from){
+  const st={a:from||mondayOf(today()),b:'',sel:new Set(),extra:[]};
+  st.b=addDays(st.a,6);
+  const cands=()=>{
+    const lo=addDays(st.a,-60),hi=addDays(st.b,60),m=new Map();
+    for(const p of db.picks.filter(p=>p.start<=hi&&p.end>=lo)) m.set(p.kind+'|'+p.name,{kind:p.kind,name:p.name});
+    for(const x of st.extra) m.set(x.kind+'|'+x.name,x);
+    return [...m.values()].sort((x,y)=>(x.kind==='S'?0:1)-(y.kind==='S'?0:1)||x.name.localeCompare(y.name,'ja'));
+  };
+  // 始めの日に出ている機種を最初から選んでおく
+  for(const p of db.picks.filter(p=>p.start<=st.a&&p.end>=st.a)) st.sel.add(p.kind+'|'+p.name);
+  const draw=()=>{
+    const list=cands(),days=daysBetween(st.a,st.b);
+    const block=k=>{const l=list.filter(x=>x.kind===k);if(!l.length)return '';const all=l.every(x=>st.sel.has(k+'|'+x.name));
+      return `<div class="row" style="justify-content:space-between;margin-top:10px"><b><span class="kd ${k}">${k}</span>${k==='S'?'スロット':'パチンコ'}（${l.filter(x=>st.sel.has(k+'|'+x.name)).length}/${l.length}）</b><button type="button" class="sbtn" data-ball="${k}">${all?'全部外す':'全部選ぶ'}</button></div>`
+        +l.map(x=>{const key=k+'|'+x.name,on=db.picks.some(p=>p.kind===k&&p.name===x.name&&p.start<=st.b&&p.end>=st.a);return `<label class="chk"><input type="checkbox" data-bk="${esc(key)}" ${st.sel.has(key)?'checked':''}><span class="grow">${esc(x.name)}${on?'':' <span class="muted">（この期間はまだ出ていない）</span>'}</span></label>`}).join('')};
+    $('#sheet').innerHTML=`<h3>おススメ機種をまとめて期間指定</h3>
+      <div class="muted">機種を1つ〜全部選んで、出す期間をまとめて決めます。</div>
+      <div class="row" style="gap:8px;margin-top:8px"><div class="grow"><label class="f">開始</label><input type="date" id="bkA" value="${st.a}"></div><div class="grow"><label class="f">終了</label><input type="date" id="bkB" value="${st.b}"></div></div>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><button type="button" class="sbtn" data-blen="6">1週間</button><button type="button" class="sbtn" data-blen="13">2週間</button><button type="button" class="sbtn" data-blen="month">月末まで</button><span class="muted">${md(st.a)}〜${md(st.b)}（${days}日）</span></div>
+      ${block('S')}${block('P')}
+      <div class="row" style="gap:6px;margin-top:10px"><select id="bkK" style="width:70px"><option value="S">S</option><option value="P">P</option></select><input type="text" id="bkN" class="grow" placeholder="新しい機種名を足す"><button type="button" class="sbtn" id="bkAdd">足す</button></div>
+      ${days<PICK_MIN?`<div class="msg yel">同じ機種は1週間以上続けて出す決まりです。前後の登録とつながらない機種は違反になります。</div>`:''}
+      <button class="btn" id="bkOn">選んだ ${st.sel.size} 機種をこの期間に出す</button>
+      <button class="btn gray" id="bkOff">選んだ ${st.sel.size} 機種をこの期間だけ外す</button>
+      <button class="btn gray" id="bkC">閉じる</button>`;
+    $('#bkA').onchange=e=>{st.a=e.target.value||st.a;if(st.b<st.a)st.b=addDays(st.a,6);draw()};
+    $('#bkB').onchange=e=>{st.b=e.target.value||st.b;if(st.b<st.a)st.b=st.a;draw()};
+    $('#sheet').querySelectorAll('[data-blen]').forEach(x=>x.onclick=()=>{const v=x.dataset.blen;st.b=v==='month'?monthDays(st.a.slice(0,7)).at(-1):addDays(st.a,Number(v));draw()});
+    $('#sheet').querySelectorAll('[data-bk]').forEach(c=>c.onchange=()=>{c.checked?st.sel.add(c.dataset.bk):st.sel.delete(c.dataset.bk);draw()});
+    $('#sheet').querySelectorAll('[data-ball]').forEach(x=>x.onclick=()=>{const k=x.dataset.ball,l=cands().filter(y=>y.kind===k),all=l.every(y=>st.sel.has(k+'|'+y.name));l.forEach(y=>all?st.sel.delete(k+'|'+y.name):st.sel.add(k+'|'+y.name));draw()});
+    $('#bkAdd').onclick=()=>{const n=canonName($('#bkN').value);if(!n)return;const k=$('#bkK').value;st.extra.push({kind:k,name:n});st.sel.add(k+'|'+n);draw()};
+    const apply=on=>{
+      if(!st.sel.size)return;
+      for(const key of st.sel){const [k,n]=[key.slice(0,1),key.slice(2)];const note=cutRange(k,n,st.a,st.b);if(on)addSeg(k,n,st.a,st.b,false,note)}
+      normalizePicks(db);save();closeSheet();render();
+    };
+    $('#bkOn').onclick=()=>apply(true);
+    $('#bkOff').onclick=()=>apply(false);
+    $('#bkC').onclick=closeSheet;
+  };
+  openSheet('',draw);
 }
 // a〜b に機種 n を入れて、前後の登録とつなぐ（週まるごとなら「週間」、途中なら「指定期間」）
 function addSeg(kind,n,a,b,full,note){
@@ -1386,6 +1444,7 @@ function renderPicks(){
   const mk=cur,a=mk+'-01',b=monthDays(mk).at(-1);
   const ps=picksIn(a,b);
   let h=`<div class="muted" style="margin:0 2px 8px">週ごとに機種を並べるだけで登録できます。続けて出す週は自動でつながります。同じ機種は1週間以上続けて出します。</div>`;
+  h+=`<button class="btn" id="pkBulk">機種と期間をまとめて指定</button>`;
   h+=`<div class="h2">週ごと（${Number(mk.slice(5))}月）</div><div class="card">${weeksOf(mk).map(weekLineHTML).join('')}</div>`;
   h+=`<details><summary class="h2" style="cursor:pointer">機種ごとの期間（月間・指定期間・備考はこちら）</summary>`;
   for(const k of ['S','P']){
@@ -1401,6 +1460,7 @@ function renderPicks(){
   $('#alAdd').onclick=()=>openAliasSheet('');
   view.querySelectorAll('[data-pk]').forEach(x=>x.onclick=()=>openPickSheet(db.picks.find(p=>p.id===x.dataset.pk)));
   $('#pkAdd').onclick=()=>openPickSheet({});
+  $('#pkBulk').onclick=()=>openBulkPickSheet(mondayOf(today().startsWith(mk)?today():mk+'-01'));
 }
 function openPickSheet(p){
   const isNew=!p.id;
@@ -1525,7 +1585,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-21 d';
+const APP_VER='2026-12-21 e';
 const GAS_WANT='2026-12-20 p';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
