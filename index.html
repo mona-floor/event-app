@@ -212,7 +212,7 @@ let db;
 try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){db=null}
 if(!db||!db.bases) db=emptyDB();
 upgrade(db);
-function save(quiet){localStorage.setItem(KEY,JSON.stringify(db));if(!quiet&&typeof Sync!=='undefined')Sync.changed()}
+function save(quiet){if(typeof runAdFix==='function')runAdFix(db,today());localStorage.setItem(KEY,JSON.stringify(db));if(!quiet&&typeof Sync!=='undefined')Sync.changed()}
 save(true);
 function baseById(id){return db.bases.find(b=>b.id===id)}
 function isAd(b){return !!b&&b.kind==='ad'}
@@ -276,6 +276,7 @@ function upgrade(d){
   d.settings.pickAlias=d.settings.pickAlias||{};
   if(!d.settings.aliasSeeded){Object.assign(d.settings.pickAlias,{'乙女':'乙女5','戦国乙女5':'乙女5'});d.settings.aliasSeeded=true}
   let fixed=normalizePicks(d)+splitXLine(d)+trimAdDup(d);
+  fixed+=runAdFix(d,today());
   // 予定を動かしたときに広告セットの広告が外れていた分を、今日以降について1回だけ付け直す（2026-12-21）
   if(!d.settings.adFill1221){d.bases.filter(b=>b.kind!=='ad'&&(b.ads||[]).length).forEach(b=>{fixed+=applyAdSet(d,b,today(),b.ads)});d.settings.adFill1221=true;fixed++}
   d.version=2;
@@ -582,6 +583,42 @@ function trimAdDup(d) {
   });
   if (drop.size) d.events = d.events.filter(e => !drop.has(e.id));
   return drop.size;
+}
+// 同じイベントが連日のときの前日・翌日の広告：その日も同じイベントなら付けない（連日の初日の前日だけ。2026-12-21 コクボさん）
+// 付いている余分は外し、隣の日のイベントが無くなって要るようになった分は from の日以降について付け直す。変えた件数を返す
+function runAdFix(d, from) {
+  const nz = t => String(t == null ? '' : t).normalize('NFKC').replace(/\s+/g, '');
+  const plus = (s, n) => { const m = String(s).split('-').map(Number), x = new Date(m[0], m[1] - 1, m[2] + n); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); };
+  const diff = (a, c) => { const p = s => { const m = String(s).split('-').map(Number); return new Date(m[0], m[1] - 1, m[2]); }; return Math.round((p(c) - p(a)) / 864e5); };
+  const bm = {}; d.bases.forEach(b => bm[b.id] = b);
+  const main = d.events.filter(e => !e.parent && bm[e.baseId] && bm[e.baseId].kind !== 'ad');
+  const has = {}; main.forEach(e => has[e.baseId + '|' + e.date] = true);
+  const byId = {}; d.events.forEach(e => byId[e.id] = e);
+  let n = 0;
+  // 1) 余分を外す
+  const drop = new Set();
+  d.events.forEach(x => {
+    const p = x.parent && byId[x.parent]; if (!p) return;
+    const off = diff(p.date, x.date);
+    if (off !== 0 && has[p.baseId + '|' + x.date]) drop.add(x.id);
+  });
+  if (drop.size) { d.events = d.events.filter(x => !drop.has(x.id)); n += drop.size; }
+  // 2) 要るようになった分を付ける
+  let seq = 0;
+  main.filter(e => e.date >= from).forEach(e => {
+    const b = bm[e.baseId], off = e.adOff || [];
+    (b.ads || []).forEach(a => {
+      const o = a.offset || 0; if (!o) return;
+      const td = plus(e.date, o);
+      if (has[e.baseId + '|' + td] || off.indexOf(a.baseId + '|' + o) >= 0) return;
+      if (d.events.some(x => x.parent === e.id && x.baseId === a.baseId && x.date === td)) return;
+      const loose = d.events.find(x => !x.parent && x.date === td && x.baseId === a.baseId && nz(x.memo) === nz(a.memo || ''));
+      if (loose) loose.parent = e.id;
+      else d.events.push({ id: e.id + '_r' + Date.now().toString(36) + (seq++).toString(36), date: td, baseId: a.baseId, memo: a.memo || '', cost: null, parent: e.id });
+      n++;
+    });
+  });
+  return n;
 }
 // 広告セットを直したとき、すでに入っているそのイベント（from の日以降）の広告もそろえる。足した広告は付け、セットから外した広告は外す。変えた件数を返す
 function applyAdSet(d, b, from, oldAds) {
@@ -1436,7 +1473,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-21 a';
+const APP_VER='2026-12-21 b';
 const GAS_WANT='2026-12-20 p';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
