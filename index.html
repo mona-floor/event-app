@@ -375,7 +375,8 @@ function computeIssues(events){
       const ok=b.digits.includes(d%10)||b.days.includes(d)||(b.zorome&&isZorome(e.date))||events.some(x=>x.date===e.date&&b.withBases.includes(x.baseId));
       if(!ok) push(ev,e.id,{lv:'yel',kind:'day',msg:`${b.name}は基本「${dayRuleText(b)}」です`});
     }
-    if(events.some(x=>x!==e&&x.date===e.date&&x.baseId===e.baseId&&(x.memo||'')===(e.memo||'')&&x.id<e.id)) push(ev,e.id,{lv:'yel',kind:'dup',msg:'同じ日に同じものが重複しています'});
+    // 重複：同じ日・同じもの・同じ内容。広告は同じイベントの広告どうしのときだけ（別のイベントの広告が同じ媒体で並ぶのは重複ではない）
+    if(events.some(x=>x!==e&&x.date===e.date&&x.baseId===e.baseId&&(x.memo||'')===(e.memo||'')&&(!isAd(b)||(x.parent||'')===(e.parent||''))&&x.id<e.id)) push(ev,e.id,{lv:'yel',kind:'dup',msg:'同じ日に同じものが重複しています'});
   }
   return {ev,week,month};
 }
@@ -1585,7 +1586,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-21 e';
+const APP_VER='2026-12-21 f';
 const GAS_WANT='2026-12-20 p';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
