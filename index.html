@@ -45,7 +45,8 @@ button.bdg{border:0;cursor:pointer}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;background:var(--line);border-radius:12px;overflow:hidden}
 .gh{background:#f9fafb;text-align:center;font-size:11px;padding:4px 0;color:#6b7280}
 .gh.sat{color:#2563eb}.gh.sun{color:#dc2626}
-.cell{background:#fff;min-height:74px;padding:3px 2px 2px;position:relative;overflow:hidden;border:0;text-align:left;display:block;width:100%;min-width:0}
+.cell{background:#fff;min-height:74px;padding:3px 2px 2px;position:relative;overflow:hidden;border:0;text-align:left;width:100%;min-width:0;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;vertical-align:top}
+.cell>*{flex:0 0 auto}
 .cell.out{background:#fafafa}.cell.out .dn,.cell.out .tg{opacity:.4}
 .cell.wred{box-shadow:inset 0 -2px 0 var(--red)}
 .dn{font-size:12px;font-weight:700;padding-left:3px;display:flex;justify-content:space-between;align-items:center}
@@ -1908,7 +1909,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-23 c';
+const APP_VER='2026-12-23 d';
 const GAS_WANT='2026-12-22 a';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
