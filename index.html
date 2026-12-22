@@ -477,7 +477,7 @@ function renderCal(){
     return;
   }
   const iss=computeIssues(db.events);
-  let h=(needPass?passCardHTML(false):'')+`<div class="row" style="gap:8px;align-items:stretch"><div class="seg grow" style="margin-bottom:8px"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div><button class="sbtn" id="prBtn" style="margin-bottom:8px">🖨 印刷</button></div>`;
+  let h=(needPass?passCardHTML(false):'')+`<div class="row" style="gap:8px;align-items:stretch"><div class="seg grow" style="margin-bottom:8px"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div><button class="sbtn" id="prBtn" style="margin-bottom:8px">🖨 印刷</button><button class="sbtn" id="gdBtn" style="margin-bottom:8px">📄 案内</button></div>`;
   h+=`<div class="seg" id="calKind">${[['ev','イベント'],['ad','広告'],['pick','おススメ機種']].map(([k,t])=>`<button data-cm="${k}" class="${calMode===k?'on':''}">${t}</button>`).join('')}</div>`;
   if(calMode==='pick') h+=`<div class="muted" style="margin:0 2px 8px"><span class="kd S">S</span>スロット<span class="kd P" style="margin-left:6px">P</span>パチンコ</div>`;
   if(WIDE()&&mode==='month'){
@@ -518,6 +518,7 @@ function renderCal(){
   view.querySelectorAll('[data-img]').forEach(b=>b.onclick=()=>openImage(b.dataset.img));
   if($('#menu'))$('#menu').onclick=openMenu;
   if($('#prBtn'))$('#prBtn').onclick=openPrintSheet;
+  if($('#gdBtn'))$('#gdBtn').onclick=openGuideSheet;
 }
 function monthHTML(mk,iss){
   let h='<div class="grid">'+['月','火','水','木','金','土','日'].map((w,i)=>`<div class="gh ${i===5?'sat':i===6?'sun':''}">${w}</div>`).join('');
@@ -791,6 +792,73 @@ function openPrintSheet(){
     $('#sheet').querySelectorAll('[data-pk2]').forEach(c=>c.onchange=()=>{c.checked?st.kinds.add(c.dataset.pk2):st.kinds.delete(c.dataset.pk2);if(!st.kinds.size){st.kinds.add(c.dataset.pk2);c.checked=true}});
     $('#prC').onclick=closeSheet;
     $('#prGo').onclick=()=>{const ks=['ev','ad','pick'].filter(k=>st.kinds.has(k));closeSheet();doPrint(st.range==='month'?ks.map(k=>printMonthHTML(k,cur)).join(''):printWeekHTML(ks,wcur),st.range)};
+  };
+  openSheet('',draw);
+}
+/* ========= 案内のダウンロード：日付ごとに縦に並べたテキスト（告知文を作る目安）。広告は選んだ媒体だけ、本日と明日を分ける ========= */
+function guideText(kind,a,b,meds){
+  const WDJ=['日','月','火','水','木','金','土'];
+  const lab=d=>{const t=parse(d);return (t.getMonth()+1)+'/'+t.getDate()+'('+WDJ[t.getDay()]+')'};
+  const cut=x=>String(x).replace(/[（(].*$/,'');
+  const mname=b=>(b.name||'?').replace('WEB/LINE告知','WEB');
+  const ttl={ev:'イベント',ad:'広告の案内',pick:'おススメ機種'}[kind];
+  const rng=a.slice(0,7)===b.slice(0,7)&&a.endsWith('-01')&&b===monthDays(a.slice(0,7)).at(-1)?`${a.slice(0,4)}年${Number(a.slice(5,7))}月`:`${lab(a)}〜${lab(b)}`;
+  const one=kind==='ad'&&meds&&meds.length===1;
+  let t=`駅モナ ${ttl} ${rng}${kind==='ad'&&meds&&meds.length?'（'+meds.map(id=>mname(baseById(id)||{})).join('・')+'）':''}\n${'―'.repeat(18)}\n`;
+  let pk=null;const put=x=>(x.a===x.b?lab(x.a):lab(x.a)+'〜'+lab(x.b))+'\n　'+x.v.replace(/\n/g,'\n　')+'\n';
+  for(let d=a;d<=b;d=addDays(d,1)){
+    if(kind==='ev'){t+=lab(d)+'　'+(mainEventsOn(d).map(e=>cut(baseById(e.baseId).name)+(e.memo?'（'+e.memo+'）':'')).join('・')||'―')+'\n';continue}
+    if(kind==='pick'){
+      const p=(db.picks||[]).filter(x=>x.start<=d&&x.end>=d);
+      const S=p.filter(x=>x.kind==='S').map(x=>x.name),P=p.filter(x=>x.kind==='P').map(x=>x.name);
+      const wk=db.events.filter(e=>e.date===mondayOf(d)&&(baseById(e.baseId)||{}).weekly).map(e=>cut(baseById(e.baseId).name)+(e.memo?'（'+e.memo+'）':''));
+      const v=[S.length?'S：'+S.join('・'):'',P.length?'P：'+P.join('・'):'',...wk].filter(Boolean).join('\n')||'―';
+      if(pk&&pk.v===v)pk.b=d;else{if(pk)t+=put(pk);pk={a:d,b:d,v}}continue}
+    // 広告：本日・明日（・翌日）に分け、同じ中身の媒体はまとめる
+    const grp={};
+    for(const e of adsIn(d,d)){
+      if(meds&&meds.length&&!meds.includes(e.baseId)) continue;
+      const ww=adWhen(e),bb=baseById(e.baseId)||{name:'?'};
+      const when=!ww.p||ww.t==='当日'?'本日':ww.t;
+      let med=mname(bb),k;
+      if(!ww.p) k=e.memo||'（内容未入力）';
+      else{const sub=adSubject(e),m=e.memo&&!e.memo.includes(cut(sub))&&!/^(明日|本日)/.test(e.memo)?e.memo:'';
+        if(m&&/^[\d.]+$/.test(m)){med+=m;k=sub}else k=sub+(m?'（'+m+'）':'')}
+      const g=grp[when]=grp[when]||{};(g[k]=g[k]||new Set()).add(med);
+    }
+    const ord=m=>{const i=['WEB','X','LINE'].indexOf(m);return i<0?9:i};
+    const order=['本日','明日',...Object.keys(grp).filter(x=>x!=='本日'&&x!=='明日')];
+    const lines=[];
+    for(const w of order){const g=grp[w];if(!g)continue;
+      const by={};for(const [k,st] of Object.entries(g)){const m=[...st].sort((x,y)=>ord(x)-ord(y)).join('・');(by[m]=by[m]||[]).push(k)}
+      for(const [m,ks] of Object.entries(by).sort((x,y)=>ord(x[0].split('・')[0])-ord(y[0].split('・')[0]))) lines.push(`　【${w}】${one?'':m+'　'}${ks.join('、')}`);
+    }
+    t+=lab(d)+(lines.length?'\n'+lines.join('\n'):'　―')+'\n';
+  }
+  if(pk)t+=put(pk);
+  return t;
+}
+function openGuideSheet(){
+  const adMedsAll=()=>db.bases.filter(isAd).map(b=>b.id);
+  const st={range:mode==='week'?'week':'month',kind:calMode==='pick'?'pick':calMode==='ad'?'ad':'ev',meds:new Set(adMeds.length?adMeds:(localStorage.getItem('ekimona_guidemed')||'').split(',').filter(Boolean))};
+  const span=()=>st.range==='month'?[cur+'-01',monthDays(cur).at(-1)]:[wcur,addDays(wcur,6)];
+  const draw=()=>{
+    const [a,b]=span(),meds=db.bases.filter(x=>st.meds.has(x.id)).map(x=>x.id);
+    const txt=guideText(st.kind,a,b,meds);
+    const used=adsIn(a,b),medList=db.bases.filter(x=>isAd(x)&&(['bxo','bline'].includes(x.id)||st.meds.has(x.id)||used.some(e=>e.baseId===x.id)));
+    $('#sheet').innerHTML=`<h3>案内のダウンロード</h3><div class="muted">日付ごとに縦に並べた、告知を作るときの目安です。テキスト（.txt）で保存します。</div>
+      <label class="f">内容</label><div class="seg">${[['ev','イベント'],['ad','広告'],['pick','おススメ機種']].map(([k,t])=>`<button type="button" data-gk="${k}" class="${st.kind===k?'on':''}">${t}</button>`).join('')}</div>
+      <label class="f">期間</label><div class="seg"><button type="button" data-gr="month" class="${st.range==='month'?'on':''}">${Number(cur.slice(5))}月（月間）</button><button type="button" data-gr="week" class="${st.range==='week'?'on':''}">${md(wcur)}〜の週</button></div>
+      ${st.kind==='ad'?`<label class="f">媒体（チェックしたものだけ。LINEだけならLINEのみ、XとLINEなら両方）</label><div class="pick">${medList.map(x=>`<button type="button" data-gm="${x.id}" class="${st.meds.has(x.id)?'sel':''}">${esc(x.name)}</button>`).join('')}</div><div class="muted">何も選ばないと全部の媒体を出します。【本日】はその日の告知、【明日】は前の日に出す明日の告知です。</div>`:''}
+      <label class="f">中身（このまま保存されます）</label><textarea id="gdTxt" readonly style="width:100%;height:240px;font-size:12px;line-height:1.5;font-family:inherit">${esc(txt)}</textarea>
+      <button class="btn" id="gdDl">ダウンロード（.txt）</button><button class="btn gray" id="gdCp">コピー</button><button class="btn gray" id="gdC">閉じる</button><div id="gdMsg"></div>`;
+    $('#sheet').querySelectorAll('[data-gk]').forEach(x=>x.onclick=()=>{st.kind=x.dataset.gk;draw()});
+    $('#sheet').querySelectorAll('[data-gr]').forEach(x=>x.onclick=()=>{st.range=x.dataset.gr;draw()});
+    $('#sheet').querySelectorAll('[data-gm]').forEach(x=>x.onclick=()=>{const m=x.dataset.gm;st.meds.has(m)?st.meds.delete(m):st.meds.add(m);localStorage.setItem('ekimona_guidemed',[...st.meds].join(','));draw()});
+    const fname=()=>{const k={ev:'イベント',ad:'広告',pick:'おススメ機種'}[st.kind];const m=st.kind==='ad'&&meds.length?'_'+meds.map(id=>(baseById(id)||{name:''}).name.replace(/[\/\\:*?"<>|]/g,'')).join('・'):'';return `駅モナ_${k}${m}_${st.range==='month'?cur:a+'〜'+b}.txt`};
+    $('#gdDl').onclick=()=>{const bl=new Blob(['\ufeff'+txt.replace(/\n/g,'\r\n')],{type:'text/plain;charset=utf-8'});const u=URL.createObjectURL(bl);const l=document.createElement('a');l.href=u;l.download=fname();document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);$('#gdMsg').innerHTML='<div class="msg ok">保存しました（スマホはダウンロード・ファイルアプリに入ります）</div>'};
+    $('#gdCp').onclick=async()=>{try{await navigator.clipboard.writeText(txt);$('#gdMsg').innerHTML='<div class="msg ok">コピーしました</div>'}catch(e){const ta=$('#gdTxt');ta.removeAttribute('readonly');ta.select();document.execCommand&&document.execCommand('copy');ta.setAttribute('readonly','');$('#gdMsg').innerHTML='<div class="msg ok">コピーしました</div>'}};
+    $('#gdC').onclick=closeSheet;
   };
   openSheet('',draw);
 }
@@ -1695,7 +1763,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-22 b';
+const APP_VER='2026-12-22 c';
 const GAS_WANT='2026-12-22 a';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
