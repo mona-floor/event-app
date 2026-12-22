@@ -466,7 +466,7 @@ function glIssues(events,push,week){
   // 論点1：特定日のイベント（数字の日・ゾロ目）
   for(const e of main){const b=baseById(e.baseId);
     if(/\d+の日|[０-９]+の日|ゾロ目|のつく日/.test(glText(e))||(b&&(b.digits.length||b.zorome)))
-      push(e.id,{lv:'yel',kind:'gl',msg:'GL論点1：毎月決まった日のイベント。告知すると「毎月〇日イベント」（通達の例）に当たるので、外に出す広告は赤で出しています。店内の予定として持つのはよいか、県遊協の自主規制も含めて確認中〔別紙1-(5)・本文P15 8(2)〕'});
+      push(e.id,{lv:'yel',kind:'gl',msg:'GL：毎月決まった日のイベント。店内の予定としてはよいが、広告に「〇のつく日」「〇の日」を入れると「毎月〇日イベント」（通達の例）に当たるので赤で出します〔別紙1-(5)・1-(1)①〕'});
   }
   // 論点4：特定の機種と特定の日の組み合わせ（ジャグリーグ・3店合同ジャグラーなど）
   for(const e of main){const b=baseById(e.baseId);if(!b||b.weekly||/台数推し/.test(b.name))continue;
@@ -533,7 +533,7 @@ function glCardHTML(){
      <button class="btn gray" id="glSave">保存</button>
      <details><summary class="muted">自動で見るもの・人が見るもの</summary><div class="muted small" style="line-height:1.7">
      赤（違反）：設定・投入・出玉勝負・赤字覚悟・天国調整・朝一高確率・ボーダー越え・ローテーション・〜を探せ・〜を超えろ・GOGOランプ多発・あまい・アンコウ・訳がある・店内にて発表、広告での「〇のつく日」「毎月〇日」・「3の付く日」、強化・指定・チャンス、お祭り状態、夢の〜が始まる・盛り上げていきます、期待・ハッスル・昇天、おいしい、メンテナンス、装飾変更、公約、店長就任・誕生日の行事化、ひな祭り・端午、「本日の・土日の」おすすめ、来店のない取材の前告知、時差開店（1日2回以上・コーナー名なし・機種名入り）<br>
-     黄（注意）：新台30日・準新台60日、メーカー独自の「〇〇の日」、グランド・リニューアル・リフレッシュオープン、取材の区分とPR表記、論点1 特定日、論点2 同じ週の景品・取材、論点3 推しPOPの7日、論点4 特定機種＋特定日<br>
+     黄（注意）：新台30日・準新台60日、メーカー独自の「〇〇の日」、グランド・リニューアル・リフレッシュオープン、取材の区分とPR表記、毎月決まった日の予定、論点2 同じ週の景品・取材、論点3 推しPOPの7日、論点4 特定機種＋特定日<br>
      人が見る：画像・デザイン（当たり絵柄・レインボー柄・日替わりデザイン・一部の台だけのPOP）、性能の数字がメーカー公表値か、公約系の演者でないか、AIキャラの表記、著作権</div></details>`;
   }
   return h+'</div>';
@@ -1908,7 +1908,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-23 b';
+const APP_VER='2026-12-23 c';
 const GAS_WANT='2026-12-22 a';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
