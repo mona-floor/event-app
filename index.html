@@ -405,7 +405,7 @@ function computeIssues(events){
 }
 
 /* ========= 広告宣伝ガイドライン（第3版）のチェック【テスト】 =========
-   根拠：本文（2025-05-29改訂）と補足資料Q&A第2版。ページは資料に印刷された番号。別紙は未読（語は設定で足せる）
+   根拠：本文（2025-05-29改訂）、補足資料Q&A第2版、別紙（具体例、2026-12-23読了。画像の文字は一部読めず）。ページは資料に印刷された番号
    推測で決めていない論点（D1〜D6）は「注意」で出す。オン・オフは端末ごと（localStorage） */
 const glOn=()=>localStorage.getItem('ekimona_gltest')==='1';
 const GL_WORDS=[
@@ -422,6 +422,16 @@ const GL_WORDS=[
   {re:/ひな祭り|雛祭り|ひなまつり|端午/,lv:'red',ref:'本文P7 5(1)①',msg:'ひな祭り・端午の節句は使えない行事'},
   {re:/(本日|今日|明日|土日|土・日|週末|\d+日まで|\d+日〜\d+日).{0,4}(おすすめ|オススメ|お勧め|イチオシ)/,lv:'red',ref:'Q&A P5 問2-12',msg:'おすすめを7日未満に限る表現（「今週の」「今月の」は可）'},
   {re:/グランドオープン|リニューアルオープン|リフレッシュオープン/,lv:'yel',ref:'本文P12 5(9)・Q&A P15 問9-1',msg:'使える条件（新規許可・屋号変更／台数割合10%程度超の設備変更など）を満たしているか確認'},
+  // ---- 別紙（具体例）から足した語 2026-12-23 ----
+  {re:/設定|高設定|大量投入|[0-9０-９]投入|全機種に[0-9０-９]|毎日設定/,lv:'red',ref:'別紙1-(1)①・(1)③・(1)④・(3)',msg:'設定や投入をうかがわせる語（通達の例）'},
+  {re:/出玉勝負|出玉イベント|最強出玉|赤字覚悟|大放出|万枚|全開営業|短時間全開/,lv:'red',ref:'別紙1-(1)①・(1)②・(3)・(5)',msg:'出玉をうかがわせる語（通達の例）'},
+  {re:/天国調整|台調整|調整中|ガバッ|朝一高確率|高確率スタート|ボーダー越え|ボーダー超え/,lv:'red',ref:'別紙1-(2)①',msg:'入替日などの「天国調整」「朝一高確率」「ボーダー越え」等（通達・GLの例）'},
+  {re:/ローテーション|を探せ|超えろ|越えろ|多発|ランプ多発|GOGOランプ|ゴーゴーランプ|ペカ/,lv:'red',ref:'別紙1-(1)①・(1)③・(4)①・(7)',msg:'「ローテーション」「〜を探せ」「〜を超えろ」「GOGOランプ多発」等'},
+  {re:/あま[ー〜~ｰ]*い|甘い|あまい設定/,lv:'red',ref:'別紙1-(6)・(7)',msg:'「あまい」「甘い」は「おいしい」等の代わりの表現'},
+  {re:/アンコウ|ゴーゴーカレー|GOGOカレー/,lv:'red',ref:'別紙1-(7)・Q&A P8 問4-4',msg:'設定を連想させる商品・隠語（アンコウ等）'},
+  {re:/訳がある|わけがある|店内にて発表|店内で発表|来る日は/,lv:'red',ref:'別紙1-(5)・(6)',msg:'「ここには訳がある」「店内にて発表」「〜が来る日は…」等のほのめかし'},
+  {re:/[0-9０-９]+の[付つ]く日|毎月[0-9０-９]+日|[0-9０-９]+の日(イベント)?$/,lv:'red',ad:true,ref:'別紙1-(1)①・(1)③・(5)（通達の例「毎月〇日イベント」）',msg:'毎月決まった数字の日の告知（「毎月1の付く日は」「毎月〇日イベント」は通達の例）'},
+  {re:/ゾロ目/,lv:'yel',ad:true,ref:'別紙1-(4)①（通達の例「前回のゾロ目を超えろ」）',msg:'ゾロ目の日の告知。出玉と結び付けると通達の例に当たる。告知の文面を確認'},
   {re:/パチスロの日|ファン感謝|ファン感/,lv:null},   // 業界の記念日（可）。下の「〇〇の日」から外すため
 ];
 const GL_HINT=['ジャグ','ハナハナ','花火','北斗','喰種','エヴァ','リゼロ','カバネリ','番長','乙女','SAO','ＳＡＯ','GOD','ＧＯＤ','モンキー','海物語','バジ','リコリコ','ヴァルヴ','転生','まどか','ゴッド','アイム','バーサス','ディスク','からくり','ガンダム','慶次','ルパン','牙狼'];
@@ -436,7 +446,11 @@ function glIssues(events,push,week){
   // 1) 禁止語（イベント名・メモ・広告）
   for(const e of events){
     const t=glText(e);
-    for(const w of words){ if(!w.lv) continue; if(w.re.test(t)) push(e.id,{lv:w.lv,kind:'gl',msg:`GL：${w.msg}${ref(w.ref)}`}); }
+    const pub=isAd(baseById(e.baseId));
+    const tAd=(pub?(e.parent?adSubject(e)+' '+(e.memo||''):t):t).trim();
+    for(const w of words){ if(!w.lv) continue; if(w.ad&&!pub) continue; if(w.re.test(w.ad?tAd:t)) push(e.id,{lv:w.lv,kind:'gl',msg:`GL：${w.msg}${ref(w.ref)}`}); }
+    // 3の付く日・〇〇の日：メーカー独自の「〇〇の日」キャンペーン（別紙1-(1)④の例が「3の付く日」）
+    if(/(^|[^0-9０-９])[3３]の(付く|つく)?日/.test(t)) push(e.id,{lv:'red',kind:'gl',msg:`GL：「3の付く日」等のメーカー独自のキャンペーンは告知できません${ref('別紙1-(1)④・本文P8 5(1)④')}`});
     // 新台・準新台：新台入替から30日・60日以内か
     const m=t.match(/準新台|新台(?!入替)/);
     if(m){const lim=m[0]==='準新台'?60:30;const ok=events.some(x=>(baseById(x.baseId)||{}).name==='新台入替'&&x.date<=e.date&&daysBetween(x.date,e.date)<=lim);
@@ -452,7 +466,7 @@ function glIssues(events,push,week){
   // 論点1：特定日のイベント（数字の日・ゾロ目）
   for(const e of main){const b=baseById(e.baseId);
     if(/\d+の日|[０-９]+の日|ゾロ目|のつく日/.test(glText(e))||(b&&(b.digits.length||b.zorome)))
-      push(e.id,{lv:'yel',kind:'gl',msg:'GL論点1：特定日のイベント。本文・Q&Aに明示の禁止はなし。別紙と県遊協の自主規制で確認中〔本文P15 8(2)〕'});
+      push(e.id,{lv:'yel',kind:'gl',msg:'GL論点1：毎月決まった日のイベント。告知すると「毎月〇日イベント」（通達の例）に当たるので、外に出す広告は赤で出しています。店内の予定として持つのはよいか、県遊協の自主規制も含めて確認中〔別紙1-(5)・本文P15 8(2)〕'});
   }
   // 論点4：特定の機種と特定の日の組み合わせ（ジャグリーグ・3店合同ジャグラーなど）
   for(const e of main){const b=baseById(e.baseId);if(!b||b.weekly||/台数推し/.test(b.name))continue;
@@ -510,7 +524,7 @@ function glCardHTML(){
   const on=glOn();
   const covers=db.bases.filter(b=>!isAd(b)&&(isCover(b)));
   let h=`<div class="h2">広告ガイドラインのチェック（テスト）</div><div class="card">
-   <div class="muted">ホール関係4団体「広告宣伝ガイドライン第3版」（本文・Q&A）に沿って、登録の中身を見ます。オンにした端末だけで出ます。違反は赤、注意（はっきり決まっていない論点）は黄で「GL」と付きます。</div>
+   <div class="muted">ホール関係4団体「広告宣伝ガイドライン第3版」（本文・Q&A・別紙）に沿って、登録の中身を見ます。オンにした端末だけで出ます。違反は赤、注意（はっきり決まっていない論点）は黄で「GL」と付きます。</div>
    <button class="btn ${on?'red':''}" id="glTog">${on?'チェックをオフにする（いまオン）':'チェックをオンにする（いまオフ）'}</button>`;
   if(on){
     h+=`<label class="f">取材・来店の区分（本文P11 5(8)）</label>`+(covers.map(b=>{const g=b.gl||{};return `<div class="adrow"><span class="small" style="flex:1">${esc(b.name)}</span><select data-glv="${b.id}"><option value="" ${!g.visit?'selected':''}>来店？</option><option value="yes" ${g.visit==='yes'?'selected':''}>来店あり</option><option value="no" ${g.visit==='no'?'selected':''}>来店なし</option></select><label class="small" style="white-space:nowrap"><input type="checkbox" data-glp="${b.id}" ${g.pr?'checked':''}>PR表記</label></div>`}).join('')||'<div class="muted">取材のイベントはありません</div>');
@@ -518,7 +532,7 @@ function glCardHTML(){
      <label class="f">4団体が確認したメーカー記念日（読点で区切る）</label><input type="text" id="glOk" value="${esc(((db.settings.glOkDays)||[]).join('、'))}">
      <button class="btn gray" id="glSave">保存</button>
      <details><summary class="muted">自動で見るもの・人が見るもの</summary><div class="muted small" style="line-height:1.7">
-     赤（違反）：強化・指定・チャンス、お祭り状態、夢の〜が始まる・盛り上げていきます、期待・ハッスル・昇天、おいしい、メンテナンス、装飾変更、公約、店長就任・誕生日の行事化、ひな祭り・端午、「本日の・土日の」おすすめ、来店のない取材の前告知、時差開店（1日2回以上・コーナー名なし・機種名入り）<br>
+     赤（違反）：設定・投入・出玉勝負・赤字覚悟・天国調整・朝一高確率・ボーダー越え・ローテーション・〜を探せ・〜を超えろ・GOGOランプ多発・あまい・アンコウ・訳がある・店内にて発表、広告での「〇のつく日」「毎月〇日」・「3の付く日」、強化・指定・チャンス、お祭り状態、夢の〜が始まる・盛り上げていきます、期待・ハッスル・昇天、おいしい、メンテナンス、装飾変更、公約、店長就任・誕生日の行事化、ひな祭り・端午、「本日の・土日の」おすすめ、来店のない取材の前告知、時差開店（1日2回以上・コーナー名なし・機種名入り）<br>
      黄（注意）：新台30日・準新台60日、メーカー独自の「〇〇の日」、グランド・リニューアル・リフレッシュオープン、取材の区分とPR表記、論点1 特定日、論点2 同じ週の景品・取材、論点3 推しPOPの7日、論点4 特定機種＋特定日<br>
      人が見る：画像・デザイン（当たり絵柄・レインボー柄・日替わりデザイン・一部の台だけのPOP）、性能の数字がメーカー公表値か、公約系の演者でないか、AIキャラの表記、著作権</div></details>`;
   }
@@ -1894,7 +1908,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-23 a';
+const APP_VER='2026-12-23 b';
 const GAS_WANT='2026-12-22 a';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
