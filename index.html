@@ -139,6 +139,13 @@ details summary{font-size:12px;color:var(--sub);padding:8px 0;cursor:pointer}
 .endbg{display:inline-block;font-size:11px;border-radius:6px;padding:1px 6px;margin-left:4px;background:#e5e7eb;color:#374151}
 .inst{display:flex;align-items:center;gap:8px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:13px;width:100%;text-align:left}
 .inst b{flex:1}
+.ntb{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-left:5px solid #f59e0b;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px;color:inherit}
+.ntb.new{background:#fffbeb;border-color:#f59e0b}.ntb.empty{border-left-color:#d1d5db;color:#6b7280;justify-content:center}
+.ntt{white-space:nowrap;font-weight:700}.ntl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ntn{background:#dc2626;color:#fff;border-radius:999px;padding:0 7px;font-size:12px;margin-left:2px}
+.ntr{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px;background:#fff}.ntr.pin{border-color:#f59e0b;background:#fffbeb}
+.ntm{font-size:12px;color:#374151;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.ntx{margin-top:4px;font-size:14px;line-height:1.55;word-break:break-word}
+.nta{display:flex;gap:6px;margin-top:6px}.ntk{font-size:11px;font-weight:700;border-radius:4px;padding:0 5px;color:#fff;background:#6b7280}.ntk.k-ask{background:#dc2626}.ntk.k-chg{background:#2563eb}
 .mchips{display:flex;flex-wrap:wrap;gap:6px}
 .mchip{border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:4px 10px;font-size:13px;color:#374151;border-left:6px solid var(--mc,#9ca3af)}
 .wt{display:inline-block;border-radius:3px;padding:0 4px;margin-right:3px;font-weight:800;line-height:1.3}
@@ -609,6 +616,55 @@ function summaryHTML(mk,iss){
   <div class="muted" style="margin-top:6px">${Number(mk.slice(5))}月の広告費 <b style="color:${bud!=null&&cost>bud?'var(--red)':'inherit'}">${yen(cost)}</b>${bud!=null?` / 予算 ${yen(bud)}`:''}</div></div>`;
 }
 const WIDE=()=>window.innerWidth>=1100;
+
+/* ========= お知らせ：変更やお願いを、日付・書いた人つきで残して共有する（2026-12-30 コクボさん） =========
+   db.notices=[{id,at(ISO・日本時間),by,kind,text,pin,del}]。同期で全端末に行く。消すときは del を付けて残す（同時に書いても消えないように） */
+const NK={info:'お知らせ',ask:'お願い',chg:'変更'};
+const nowJst=()=>new Date(Date.now()+9*36e5).toISOString().slice(0,16);
+const noticesLive=()=>(db.notices||[]).filter(n=>!n.del).sort((a,b)=>(b.pin?1:0)-(a.pin?1:0)||b.at.localeCompare(a.at));
+const noticeSeen=()=>localStorage.getItem('ekimona_notice_seen')||'';
+const noticeNew=()=>noticesLive().filter(n=>n.at>noticeSeen()&&n.by!==(localStorage.getItem('ekimona_myname')||'')).length;
+function mergeNotices(a,b){
+  const m={};for(const n of [...(a||[]),...(b||[])]){const o=m[n.id];if(!o||(n.del&&!o.del)||((n.upd||n.at)>(o.upd||o.at)&&!o.del))m[n.id]=n}
+  return Object.values(m);
+}
+const ntTime=at=>{const d=at.slice(0,10);return `${Number(d.slice(5,7))}/${Number(d.slice(8,10))}(${WD[parse(d).getDay()]}) ${at.slice(11,16)}`};
+function noticeBannerHTML(){
+  const l=noticesLive(),nw=noticeNew();
+  if(!l.length) return `<button class="ntb empty" id="ntOpen">📢 お知らせを書く（変更・お願いを残して共有）</button>`;
+  const n=l[0];
+  return `<button class="ntb ${nw?'new':''}" id="ntOpen"><span class="ntt">📢 お知らせ ${nw?`<b class="ntn">新着${nw}</b>`:`<span class="muted">${l.length}件</span>`}</span><span class="ntl">${n.pin?'📌 ':''}${esc(ntTime(n.at))} ${esc(n.by)}「${esc(n.text.split('\n')[0].slice(0,60))}」</span><span class="muted">›</span></button>`;
+}
+function noticeRow(n,small){
+  return `<div class="ntr ${n.pin?'pin':''}"><div class="ntm"><span class="ntk k-${n.kind||'info'}">${NK[n.kind||'info']}</span>${n.pin?'📌 ':''}<b>${esc(ntTime(n.at))}</b> <span>${esc(n.by)}</span></div><div class="ntx">${esc(n.text).replace(/\n/g,'<br>')}</div>${small?'':`<div class="nta"><button type="button" class="sbtn" data-npin="${n.id}">${n.pin?'📌 はずす':'📌 上に固定'}</button><button type="button" class="sbtn" data-ndel="${n.id}" style="color:var(--red)">消す</button></div>`}</div>`;
+}
+function openNotices(){
+  localStorage.setItem('ekimona_notice_seen',nowJst());
+  const st={kind:'ask'};
+  const draw=()=>{
+    const l=noticesLive(),me=localStorage.getItem('ekimona_myname')||'';
+    $('#sheet').innerHTML=`<h3>📢 お知らせ</h3><div class="muted">変更やお願いを残して、みんなで共有します。スプシ（GAS）とつないでいる端末すべてに届きます。</div>
+      <label class="f">書く</label>
+      <div class="seg">${Object.entries(NK).map(([k,t])=>`<button type="button" data-nk="${k}" class="${st.kind===k?'on':''}">${t}</button>`).join('')}</div>
+      <textarea id="ntTx" rows="3" style="width:100%;margin-top:6px;font-size:15px" placeholder="例：LINE・Xの案内に「1⃣」などの特定の文字でアピールはしないでください">${esc(st.text||'')}</textarea>
+      <div class="two"><div><label class="f">書いた人</label><input type="text" id="ntBy" value="${esc(me)}" placeholder="名前"></div><div style="flex:.6"><label class="f">&nbsp;</label><label class="chk"><input type="checkbox" id="ntPin">上に固定</label></div></div>
+      <button class="btn" id="ntAdd">残す（${esc(ntTime(nowJst()))}）</button><div id="ntMsg"></div>
+      <label class="f">これまでのお知らせ（${l.length}件）</label>${l.map(n=>noticeRow(n)).join('')||'<div class="muted">まだありません</div>'}
+      <button class="btn gray" id="ntC">閉じる</button>`;
+    $('#sheet').querySelectorAll('[data-nk]').forEach(x=>x.onclick=()=>{st.kind=x.dataset.nk;st.text=$('#ntTx').value;draw()});
+    $('#ntAdd').onclick=()=>{
+      const tx=$('#ntTx').value.trim(),by=$('#ntBy').value.trim();
+      if(!tx){$('#ntTx').focus();return} if(!by){$('#ntMsg').innerHTML='<div class="msg yel">書いた人の名前を入れてください（次からは自動で入ります）</div>';$('#ntBy').focus();return}
+      localStorage.setItem('ekimona_myname',by);
+      db.notices=db.notices||[];db.notices.push({id:uid(),at:nowJst(),by,kind:st.kind,text:tx,pin:$('#ntPin').checked||undefined});
+      st.text='';save();localStorage.setItem('ekimona_notice_seen',nowJst());draw();
+    };
+    $('#sheet').querySelectorAll('[data-npin]').forEach(x=>x.onclick=()=>{const n=db.notices.find(y=>y.id===x.dataset.npin);n.pin=!n.pin||undefined;n.upd=nowJst();save();draw()});
+    $('#sheet').querySelectorAll('[data-ndel]').forEach(x=>{let armed=false;x.onclick=()=>{if(!armed){armed=true;x.textContent='もう一度押すと消す';return}const n=db.notices.find(y=>y.id===x.dataset.ndel);n.del=true;n.upd=nowJst();save();draw()}});
+    $('#ntC').onclick=()=>{closeSheet();render()};
+  };
+  openSheet('',draw);
+}
 function renderCal(){
   const needPass=SYNC_URL&&!Sync.cfg().url;
   if(!db.bases.length){
@@ -621,7 +677,7 @@ function renderCal(){
     return;
   }
   const iss=computeIssues(db.events);
-  let h=(needPass?passCardHTML(false):'')+`<div class="row" style="gap:8px;align-items:stretch"><div class="seg grow" style="margin-bottom:8px"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div><button class="sbtn" id="prBtn" style="margin-bottom:8px">🖨 印刷</button><button class="sbtn" id="gdBtn" style="margin-bottom:8px">📄 案内</button></div>`;
+  let h=(needPass?passCardHTML(false):'')+noticeBannerHTML()+`<div class="row" style="gap:8px;align-items:stretch"><div class="seg grow" style="margin-bottom:8px"><button data-mode="month" class="${mode==='month'?'on':''}">月</button><button data-mode="week" class="${mode==='week'?'on':''}">週</button></div><button class="sbtn" id="prBtn" style="margin-bottom:8px">🖨 印刷</button><button class="sbtn" id="gdBtn" style="margin-bottom:8px">📄 案内</button></div>`;
   h+=`<div class="seg" id="calKind">${[['ev','イベント'],['ad','広告'],['pick','おススメ機種']].map(([k,t])=>`<button data-cm="${k}" class="${calMode===k?'on':''}">${t}</button>`).join('')}</div>`;
   if(calMode==='pick') h+=`<div class="muted" style="margin:0 2px 8px"><span class="kd S">S</span>スロット<span class="kd P" style="margin-left:6px">P</span>パチンコ</div>`;
   if(WIDE()&&mode==='month'){
@@ -663,6 +719,7 @@ function renderCal(){
   if($('#menu'))$('#menu').onclick=openMenu;
   if($('#prBtn'))$('#prBtn').onclick=openPrintSheet;
   if($('#gdBtn'))$('#gdBtn').onclick=openGuideSheet;
+  if($('#ntOpen'))$('#ntOpen').onclick=openNotices;
 }
 function monthHTML(mk,iss){
   let h='<div class="grid">'+['月','火','水','木','金','土','日'].map((w,i)=>`<div class="gh ${i===5?'sat':i===6?'sun':''}">${w}</div>`).join('');
@@ -990,7 +1047,8 @@ function openGuideSheet(){
     const [a,b]=span(),meds=db.bases.filter(x=>st.meds.has(x.id)).map(x=>x.id);
     const txt=guideText(st.kind,a,b,meds);
     const used=adsIn(a,b),medList=db.bases.filter(x=>isAd(x)&&(['bxo','bline'].includes(x.id)||st.meds.has(x.id)||used.some(e=>e.baseId===x.id)));
-    $('#sheet').innerHTML=`<h3>案内のダウンロード</h3><div class="muted">日付ごとに縦に並べた、告知を作るときの目安です。テキスト（.txt）で保存します。</div>
+    const nts=noticesLive().slice(0,3);
+    $('#sheet').innerHTML=`<h3>案内のダウンロード</h3><div class="muted">日付ごとに縦に並べた、告知を作るときの目安です。テキスト（.txt）で保存します。</div>${nts.length?`<label class="f">📢 お知らせ（告知を作る前に）</label>${nts.map(n=>noticeRow(n,1)).join('')}`:''}
       <label class="f">内容</label><div class="seg">${[['ev','イベント'],['ad','広告'],['pick','おススメ機種']].map(([k,t])=>`<button type="button" data-gk="${k}" class="${st.kind===k?'on':''}">${t}</button>`).join('')}</div>
       <label class="f">期間</label><div class="seg"><button type="button" data-gr="month" class="${st.range==='month'?'on':''}">${Number(cur.slice(5))}月（月間）</button><button type="button" data-gr="week" class="${st.range==='week'?'on':''}">${md(wcur)}〜の週</button></div>
       ${st.kind==='ad'?`<label class="f">媒体（チェックしたものだけ。LINEだけならLINEのみ、XとLINEなら両方）</label><div class="pick">${medList.map(x=>`<button type="button" data-gm="${x.id}" class="${st.meds.has(x.id)?'sel':''}">${esc(x.name)}</button>`).join('')}</div><div class="muted">何も選ばないと全部の媒体を出します。【本日】はその日の告知、【明日】は前の日に出す明日の告知です。</div>`:''}
@@ -1497,7 +1555,9 @@ const Sync=(()=>{
       }
       else if(j.error==='conflict'){
         localStorage.setItem('ekimona_event_conflict',JSON.stringify(db));
-        const g=await req('GET');busy=false;load(g.data,g.rev);render();
+        const g=await req('GET');busy=false;load(g.data,g.rev);
+        {const mine=JSON.parse(localStorage.getItem('ekimona_event_conflict')||'{}');const mg=mergeNotices(db.notices,mine.notices);if(JSON.stringify(mg.map(n=>n.id+(n.del?1:0)+(n.pin?1:0)).sort())!==JSON.stringify((db.notices||[]).map(n=>n.id+(n.del?1:0)+(n.pin?1:0)).sort())){db.notices=mg;save()}}
+        render();
         openSheet(`<h3>ほかの端末の変更を読み込みました</h3><div class="muted">PCとスマホでほぼ同時に変更があったため、先に保存された方を表示しています。この端末の直前の変更は控えに残しています。</div><button class="btn" id="cfKeep">このままでよい</button><button class="btn gray" id="cfMine">この端末の版で上書きする</button>`,()=>{
           $('#cfKeep').onclick=closeSheet;
           $('#cfMine').onclick=()=>{db=JSON.parse(localStorage.getItem('ekimona_event_conflict'));upgrade(db);save(true);c.dirty=true;put();closeSheet();render();push(true)};
@@ -1909,7 +1969,7 @@ async function runJoin(o){
 let installEvt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;if(tab==='cal'||tab==='set')render()});
 window.addEventListener('appinstalled',()=>{installEvt=null;render()});
-const APP_VER='2026-12-23 d';
+const APP_VER='2026-12-30 a';
 const GAS_WANT='2026-12-22 a';   // この版のアプリに合うGAS
 const installCardHTML=()=>`<div class="card"><b>ホーム画面に追加</b>
   <div class="muted" style="margin:6px 0">${isStandalone()?'いまはホーム画面のアプリとして開いています（追加済み）。入れ直すときは手順を見てください。':'ホーム画面に追加すると、アプリのように開けます。'}</div>
